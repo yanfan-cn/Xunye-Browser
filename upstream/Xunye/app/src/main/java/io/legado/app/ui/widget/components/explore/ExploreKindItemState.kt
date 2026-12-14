@@ -10,63 +10,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.legado.app.data.entities.rule.ExploreKind
-import io.legado.app.domain.usecase.ExploreKindUiUseCase
-import io.legado.app.help.source.getExploreInfoMap
-import io.legado.app.utils.InfoMap
 import io.legado.app.ui.main.MainActivity
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.launch
 
 /**
- * 封装 ExploreKind 的业务状态与交互逻辑
+ * 封装 ExploreKind 的展示状态。书源发现/JS 动作已移除，仅保留登录表单等场景的
+ * 纯展示与取值。
  */
 @Stable
 class ExploreKindItemState(
     val kind: ExploreKind,
     val sourceUrl: String?,
-    private val useCase: ExploreKindUiUseCase?,
     private val scope: CoroutineScope,
     private val activity: AppCompatActivity?,
     private val onRefreshKinds: () -> Unit
 ) {
-    val infoMap: InfoMap? = if (useCase == null) null else sourceUrl?.takeIf { it.isNotBlank() }
-        ?.let(::getExploreInfoMap)
     var displayName by mutableStateOf(kind.title)
         internal set
 
-    fun executeAction(action: String?) {
-        if (action.isNullOrBlank()) return
-        val useCase = useCase ?: return
-        scope.launch(IO) {
-            useCase.executeAction(
-                action = action,
-                title = kind.title,
-                sourceUrl = sourceUrl,
-                infoMap = infoMap,
-                activity = activity,
-                onRefreshKinds = onRefreshKinds
-            )
-        }
-    }
+    fun executeAction(action: String?) = Unit
 
     fun updateValue(value: String, onValueChange: ((String) -> Unit)?) {
-        if (onValueChange != null) {
-            onValueChange(value)
-        } else {
-            infoMap?.let {
-                it[kind.title] = value
-                it.saveNow()
-            }
-        }
+        onValueChange?.invoke(value)
     }
 
     @Composable
     fun ResolveDisplayName(override: String?) {
-        LaunchedEffect(override, sourceUrl, kind.title, kind.viewName, useCase) {
-            displayName = override
-                ?: useCase?.resolveDisplayName(kind, sourceUrl, infoMap)
-                        ?: kind.title
+        LaunchedEffect(override) {
+            displayName = override ?: kind.title
         }
     }
 
@@ -79,12 +50,11 @@ class ExploreKindItemState(
 fun rememberExploreKindItemState(
     kind: ExploreKind,
     sourceUrl: String?,
-    useCase: ExploreKindUiUseCase?,
     activity: AppCompatActivity?,
     onRefreshKinds: () -> Unit
 ): ExploreKindItemState {
     val scope = rememberCoroutineScope()
-    return remember(kind, sourceUrl, useCase, activity) {
-        ExploreKindItemState(kind, sourceUrl, useCase, scope, activity, onRefreshKinds)
+    return remember(kind, sourceUrl, activity) {
+        ExploreKindItemState(kind, sourceUrl, scope, activity, onRefreshKinds)
     }
 }

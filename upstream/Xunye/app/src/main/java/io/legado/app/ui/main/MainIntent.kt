@@ -37,12 +37,9 @@ object MainIntent {
     const val EXTRA_READ_ALOUD = "readAloud"
     const val EXTRA_IN_BOOKSHELF = "inBookshelf"
     const val EXTRA_CHAPTER_CHANGED = "chapterChanged"
-    const val EXTRA_EXPLORE_NAME = "exploreName"
     const val EXTRA_SOURCE_URL = "sourceUrl"
-    const val EXTRA_BOOK_SOURCE_IMPORT = "bookSourceImport"
     const val EXTRA_SOURCE_LOGIN_TYPE = "source_login_type"
     const val EXTRA_SOURCE_LOGIN_KEY = "source_login_key"
-    const val EXTRA_EXPLORE_URL = "exploreUrl"
     const val EXTRA_WEB_VIEW_TITLE = "title"
     const val EXTRA_WEB_VIEW_URL = "url"
     const val EXTRA_WEB_VIEW_SOURCE_ORIGIN = "sourceOrigin"
@@ -130,22 +127,6 @@ object MainIntent {
         putExtra(EXTRA_WEB_VIEW_HTML, html)
     }
 
-    fun createBookSourceManageIntent(
-        context: Context,
-        importSource: String? = null,
-    ): Intent =
-        createLauncherIntent(context).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_SOURCE_MANAGE)
-            putExtra(EXTRA_BOOK_SOURCE_IMPORT, importSource)
-        }
-
-    fun createBookSourceEditIntent(context: Context, sourceUrl: String? = null): Intent =
-        createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_SOURCE_EDIT)
-            putExtra(EXTRA_SOURCE_URL, sourceUrl)
-        }
-
     fun createRssSourceManageIntent(context: Context): Intent =
         createLauncherIntent(context).apply {
             putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_RSS_SOURCE_MANAGE)
@@ -154,12 +135,6 @@ object MainIntent {
     fun createRssSourceEditIntent(context: Context, sourceUrl: String? = null): Intent =
         createLauncherIntent(context).apply {
             putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_RSS_SOURCE_EDIT)
-            putExtra(EXTRA_SOURCE_URL, sourceUrl)
-        }
-
-    fun createBookSourceDebugIntent(context: Context, sourceUrl: String?): Intent =
-        createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_SOURCE_DEBUG)
             putExtra(EXTRA_SOURCE_URL, sourceUrl)
         }
 
@@ -217,12 +192,6 @@ object MainIntent {
         context: Context,
         groupId: Long = -1L
     ): Intent = createBookshelfManageScreenIntent(context, groupId)
-
-    fun createBookCacheManageIntent(context: Context): Intent {
-        return createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_CACHE_MANAGE)
-        }
-    }
 
     /**
      * SPEC-190: 阅读器脱离 MainActivity 的 nav3 栈，改由独立 Activity 承载。
@@ -283,20 +252,6 @@ object MainIntent {
         putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_AUDIO_PLAY)
         bookUrl?.let { putExtra(EXTRA_BOOK_URL, it) }
         putExtra(EXTRA_IN_BOOKSHELF, inBookshelf)
-    }
-
-    fun createSearchIntent(
-        context: Context,
-        key: String? = null,
-        scopeRaw: String? = null
-    ): Intent {
-        return createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_SEARCH)
-            putExtra(EXTRA_SEARCH_KEY, key)
-            scopeRaw?.takeIf { it.isNotBlank() }?.let {
-                putExtra(EXTRA_SEARCH_SCOPE, it)
-            }
-        }
     }
 
     /** SPEC-193: 详情走独立 BookInfoActivity（原版做法），主壳不再被导航场景拆建。 */
@@ -431,20 +386,6 @@ object MainIntent {
             putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_BOOK_EVENT_DETAIL)
             putExtra(EXTRA_BOOK_URL, bookUrl)
             eventId?.let { putExtra(EXTRA_EVENT_ID, it) }
-        }
-    }
-
-    fun createExploreShowIntent(
-        context: Context,
-        exploreName: String? = null,
-        sourceUrl: String,
-        exploreUrl: String? = null,
-    ): Intent {
-        return createLauncherIntent(context).apply {
-            putExtra(EXTRA_START_ROUTE, MainRouteConst.ROUTE_EXPLORE_SHOW)
-            putExtra(EXTRA_EXPLORE_NAME, exploreName)
-            putExtra(EXTRA_SOURCE_URL, sourceUrl)
-            putExtra(EXTRA_EXPLORE_URL, exploreUrl)
         }
     }
 

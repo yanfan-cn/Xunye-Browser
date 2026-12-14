@@ -18,7 +18,6 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
 import io.legado.app.data.repository.BookRepository
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.BookmarkRepository
 import io.legado.app.data.repository.HighlightRuleRepository
 import io.legado.app.data.repository.HttpTtsRepository
@@ -36,7 +35,6 @@ import io.legado.app.domain.gateway.AppShellSettingsGateway
 import io.legado.app.domain.gateway.AppUiConfigurationGateway
 import io.legado.app.domain.gateway.BackupSettingsGateway
 import io.legado.app.domain.gateway.BookContentProcessGateway
-import io.legado.app.domain.gateway.ChangeSourceSettingsGateway
 import io.legado.app.domain.gateway.DownloadCacheSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadStyleGateway
@@ -44,7 +42,6 @@ import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.domain.model.readaloud.ReadAloudSessionStatus
 import io.legado.app.domain.model.settings.ReadAloudTimerMode
 import io.legado.app.domain.usecase.AiTextFactoryUseCase
-import io.legado.app.domain.usecase.ChangeBookSourceUseCase
 import io.legado.app.domain.usecase.CleanSelectedTextUseCase
 import io.legado.app.domain.usecase.GenerateChapterSummaryUseCase
 import io.legado.app.domain.usecase.GetReadingProgressUseCase
@@ -75,7 +72,6 @@ import io.legado.app.model.ReadAloudSessionStore
 import io.legado.app.model.ReadBook
 import io.legado.app.model.ReaderSession
 import io.legado.app.model.ReaderSessionEvent
-import io.legado.app.model.SourceCallBack
 import io.legado.app.model.activeReadAloudProgress
 import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
@@ -128,7 +124,6 @@ class ReadBookViewModel(
     private val localPreferencesRepository: SettingsRepository,
     private val highlightRuleRepository: HighlightRuleRepository,
     private val uploadRepository: UploadRepository,
-    private val changeBookSourceUseCase: ChangeBookSourceUseCase,
     private val generateChapterSummaryUseCase: GenerateChapterSummaryUseCase,
     private val cleanSelectedTextUseCase: CleanSelectedTextUseCase,
     private val aiTextFactoryUseCase: AiTextFactoryUseCase,
@@ -143,7 +138,6 @@ class ReadBookViewModel(
     private val syncReadAloudVoicesUseCase: SyncReadAloudVoicesUseCase,
     private val readAloudSessionStore: ReadAloudSessionStore,
     private val replaceRuleRepository: ReplaceRuleRepository,
-    private val changeSourceSettingsGateway: ChangeSourceSettingsGateway,
     private val appShellSettingsGateway: AppShellSettingsGateway,
     private val appUiConfigurationGateway: AppUiConfigurationGateway,
     private val otherSettingsGateway: OtherSettingsGateway,
@@ -151,7 +145,6 @@ class ReadBookViewModel(
     private val backupSettingsGateway: BackupSettingsGateway,
     private val themeSettingsGateway: ThemeSettingsGateway,
     private val httpTtsRepository: HttpTtsRepository,
-    private val bookSourceRepository: BookSourceRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val bookRepository: BookRepository,
     private val readRecordRepository: ReadRecordRepository,
@@ -464,12 +457,8 @@ class ReadBookViewModel(
             override suspend fun checkReadRecordAlias(book: Book) = readRecordAliasDelegate.check(book)
         },
         bookRepository = bookRepository,
-        bookSourceRepository = bookSourceRepository,
         readSettingsRepository = readSettingsRepository,
         backupSettingsGateway = backupSettingsGateway,
-        changeSourceSettingsGateway = changeSourceSettingsGateway,
-        downloadCacheSettingsGateway = downloadCacheSettingsGateway,
-        changeBookSourceUseCase = changeBookSourceUseCase,
         getReadingProgressUseCase = getReadingProgressUseCase,
         uploadReadingProgressUseCase = uploadReadingProgressUseCase,
     )
@@ -1142,7 +1131,9 @@ class ReadBookViewModel(
 
             is ReadBookIntent.MenuChangeSource -> handleChangeSource()
             is ReadBookIntent.MenuBookChangeSource -> {
-                _uiState.update { it.copy(activeSheet = ReadBookSheet.ChangeBookSource) }
+                _effects.tryEmit(
+                    ReadBookEffect.ShowToast(context.getString(R.string.legacy_book_source_removed))
+                )
             }
             is ReadBookIntent.MenuChapterChangeSource -> handleChapterChangeSource()
             is ReadBookIntent.MenuSettingReplace -> {
@@ -1682,33 +1673,15 @@ class ReadBookViewModel(
     private var backupJob: Job? = null
 
     private fun handleChangeSource() {
-        viewModelScope.launch {
-            if (readSettingsRepository.currentSettings.defaultSourceChangeAll) {
-                _uiState.update { it.copy(activeSheet = ReadBookSheet.ChangeBookSource) }
-            } else {
-                val chapter = currentChapter() ?: return@launch
-                _uiState.update {
-                    it.copy(
-                        activeSheet = ReadBookSheet.ChangeChapterSource(
-                            chapter.index, chapter.title
-                        )
-                    )
-                }
-            }
-        }
+        _effects.tryEmit(
+            ReadBookEffect.ShowToast(context.getString(R.string.legacy_book_source_removed))
+        )
     }
 
     private fun handleChapterChangeSource() {
-        viewModelScope.launch {
-            val chapter = currentChapter() ?: return@launch
-            _uiState.update {
-                it.copy(
-                    activeSheet = ReadBookSheet.ChangeChapterSource(
-                        chapter.index, chapter.title
-                    )
-                )
-            }
-        }
+        _effects.tryEmit(
+            ReadBookEffect.ShowToast(context.getString(R.string.legacy_book_source_removed))
+        )
     }
 
     // --- ReadBook 回调（已全部离开本 ViewModel）---
@@ -2284,13 +2257,7 @@ class ReadBookViewModel(
     }
 
     fun upBookSource(success: (() -> Unit)? = null) {
-        execute {
-            ReadBook.book?.let { book ->
-                ReadBook.bookSource = bookSourceRepository.getBookSource(book.origin)
-            }
-        }.onSuccess {
-            success?.invoke()
-        }
+        success?.invoke()
     }
 
     private fun refreshCurrentChapter() {
@@ -2508,12 +2475,7 @@ class ReadBookViewModel(
     }
 
     fun disableSource() {
-        execute {
-            ReadBook.bookSource?.let {
-                it.enabled = false
-                bookSourceRepository.updateSources(it)
-            }
-        }
+        _effects.tryEmit(ReadBookEffect.ShowToast(context.getString(R.string.legacy_book_source_removed)))
     }
 
     fun refreshSeekState() {
@@ -2582,23 +2544,7 @@ class ReadBookViewModel(
     }
 
     private fun runSourceCustomButton(longClick: Boolean) {
-        val source = ReadBook.bookSource?.takeIf { it.customButton } ?: return
-        val book = ReadBook.book ?: return
-        viewModelScope.launch {
-            val chapter = currentChapter()
-            _effects.tryEmit(
-                ReadBookEffect.RunSourceCustomButton(
-                    event = if (longClick) {
-                        SourceCallBack.LONG_CLICK_CUSTOM_BUTTON
-                    } else {
-                        SourceCallBack.CLICK_CUSTOM_BUTTON
-                    },
-                    source = source,
-                    book = book,
-                    chapter = chapter,
-                )
-            )
-        }
+        _effects.tryEmit(ReadBookEffect.ShowToast(context.getString(R.string.legacy_book_source_removed)))
     }
 
     private fun toggleReadUrlInBrowser() {

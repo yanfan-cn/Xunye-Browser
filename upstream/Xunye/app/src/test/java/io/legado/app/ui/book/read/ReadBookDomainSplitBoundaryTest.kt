@@ -425,8 +425,7 @@ class ReadBookDomainSplitBoundaryTest {
                 // 用「调用点」而不是「依赖名」当标记：依赖名在 VM 的 delegate 装配处
                 // 本来就会出现，那是正当接线，不是逻辑回流。
                 stateTypes = listOf(
-                    "changeBookSourceUseCase.changeTo",
-                    "WebBook.getChapterListAwait",
+                    "LocalBook.getChapterList",
                     "uploadReadingProgressUseCase.execute",
                 ),
             ),

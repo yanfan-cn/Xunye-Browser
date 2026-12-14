@@ -18,10 +18,8 @@ import io.legado.app.domain.model.manga.MangaSessionCommand
 import io.legado.app.domain.model.manga.MangaSessionEvent
 import io.legado.app.domain.model.manga.MangaSessionState
 import io.legado.app.domain.model.settings.MangaSettings
-import io.legado.app.domain.usecase.CacheBookChaptersUseCase
 import io.legado.app.help.coil.CoverFetcher
 import io.legado.app.help.glide.progress.ProgressManager
-import io.legado.app.model.SourceCallBack
 import io.legado.app.ui.book.manga.config.MangaColorFilterConfig
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
@@ -47,7 +45,6 @@ class MangaReaderViewModel(
     private val otherSettingsGateway: OtherSettingsGateway,
     private val readSettingsGateway: ReadSettingsGateway,
     private val actionRepository: MangaReaderActionRepository,
-    private val cacheBookChaptersUseCase: CacheBookChaptersUseCase,
     sessionFactory: MangaReaderSessionFactory,
 ) : ViewModel() {
 
@@ -74,11 +71,7 @@ class MangaReaderViewModel(
                         it.copy(activeDialog = MangaReaderDialog.ConfirmProgress(event.progress.toBookProgress()))
                     }
                     is MangaSessionEvent.Message -> enqueueMessage(text = event.message)
-                    is MangaSessionEvent.OpenPaymentUrl -> _effects.tryEmit(
-                        MangaReaderEffect.OpenPaymentUrl(
-                            event.url, event.sourceOrigin, event.sourceName, event.sourceType,
-                        )
-                    )
+                    is MangaSessionEvent.OpenPaymentUrl -> Unit
                 }
             }
         }
@@ -130,15 +123,6 @@ class MangaReaderViewModel(
                 executeSession(MangaSessionCommand.ApplyProgress(intent.progress.toMangaProgress()))
             }
             is MangaReaderIntent.OpenChapter -> openChapter(intent.chapterIndex, intent.pageIndex)
-            is MangaReaderIntent.ChangeSourceBook -> launchAction {
-                showLoading()
-                val currentUrl = requireNotNull(readerSession.state.value.book?.bookUrl)
-                actionRepository.changeSource(currentUrl, intent.book, intent.toc)
-                readerSession.execute(MangaSessionCommand.Open(intent.book.bookUrl, true, true))
-            }
-            is MangaReaderIntent.AddExternalBookToShelf -> launchAction(
-                successMessageRes = R.string.manga_reader_added_to_shelf,
-            ) { actionRepository.addToShelf(intent.book, intent.toc) }
             MangaReaderIntent.AddCurrentBookToShelf -> launchAction {
                 _uiState.update { it.copy(activeDialog = null) }
                 actionRepository.addCurrentBookToShelf(
@@ -154,48 +138,6 @@ class MangaReaderViewModel(
                 _effects.tryEmit(MangaReaderEffect.Finish())
             }
             MangaReaderIntent.DismissDialog -> _uiState.update { it.copy(activeDialog = null) }
-            MangaReaderIntent.DisableCurrentSource -> launchAction {
-                actionRepository.disableSource(readerSession.state.value.book?.sourceOrigin)
-            }
-            MangaReaderIntent.RequestPayCurrentChapter -> _uiState.update {
-                it.copy(
-                    activeSheet = null,
-                    activeDialog = MangaReaderDialog.ConfirmPay(it.chapterName),
-                )
-            }
-            MangaReaderIntent.PayCurrentChapter -> {
-                _uiState.update { it.copy(activeDialog = null) }
-                payCurrentChapter()
-            }
-            MangaReaderIntent.OpenSourceLogin -> {
-                _uiState.value.sourceUrl?.let {
-                    _effects.tryEmit(MangaReaderEffect.OpenSourceLogin(it))
-                }
-            }
-            MangaReaderIntent.OpenSourceEdit -> {
-                _uiState.value.sourceUrl?.let {
-                    _effects.tryEmit(MangaReaderEffect.OpenSourceEdit(it))
-                }
-            }
-            is MangaReaderIntent.SourceCustomButton -> launchAction {
-                val state = _uiState.value
-                val payload = actionRepository.getSourceCustomButtonPayload(
-                    state.bookUrl,
-                    state.chapterIndex,
-                ) ?: return@launchAction
-                _effects.tryEmit(
-                    MangaReaderEffect.RunSourceCustomButton(
-                        event = if (intent.longClick) {
-                            SourceCallBack.LONG_CLICK_CUSTOM_BUTTON
-                        } else {
-                            SourceCallBack.CLICK_CUSTOM_BUTTON
-                        },
-                        source = payload.source,
-                        book = payload.book,
-                        chapter = payload.chapter,
-                    )
-                )
-            }
             MangaReaderIntent.BackPressed -> {
                 when {
                     _uiState.value.activeDialog != null -> {
@@ -228,15 +170,6 @@ class MangaReaderViewModel(
             MangaReaderIntent.OpenChapterUrl -> emitAndHide(
                 MangaReaderEffect.OpenChapterUrl(readSettingsGateway.currentSettings.readUrlInBrowser)
             )
-            MangaReaderIntent.ChangeSource -> {
-                setMenuVisible(false)
-                _uiState.update { it.copy(activeSheet = MangaReaderSheet.ChangeSource) }
-                launchAction {
-                    val url = requireNotNull(readerSession.state.value.book?.bookUrl)
-                    val snapshot = actionRepository.getBook(url)?.let(MangaBookSnapshot::from)
-                    _uiState.update { it.copy(changeSourceBook = snapshot) }
-                }
-            }
             MangaReaderIntent.RefreshChapter -> {
                 setMenuVisible(false)
                 launchAction {
@@ -250,8 +183,6 @@ class MangaReaderViewModel(
             is MangaReaderIntent.OpenSettings -> openSettings(intent.category)
             MangaReaderIntent.CloseSettings -> closeSettings()
             MangaReaderIntent.OpenSourceActions -> showSheet(MangaReaderSheet.SourceActions)
-            MangaReaderIntent.OpenCacheActions -> showSheet(MangaReaderSheet.CacheActions)
-            is MangaReaderIntent.CacheChapters -> cacheChapters(intent.selection)
             MangaReaderIntent.ToggleAutoRead -> _uiState.update {
                 it.copy(
                     autoReadEnabled = !it.autoReadEnabled,
@@ -260,7 +191,7 @@ class MangaReaderViewModel(
                 )
             }
             MangaReaderIntent.DismissSheet -> _uiState.update {
-                it.copy(activeSheet = null, changeSourceBook = null, settingsCategory = null)
+                it.copy(activeSheet = null, settingsCategory = null)
             }
             is MangaReaderIntent.UpdateSetting -> updateSetting(intent.key, intent.value)
             is MangaReaderIntent.UpdateMenuPaletteStyle -> updateMangaPreference {
@@ -340,27 +271,6 @@ class MangaReaderViewModel(
                     chapterChanged = intent.chapterChanged,
                 )
             )
-        }
-    }
-
-    private fun payCurrentChapter() {
-        launchAction {
-            val state = readerSession.state.value
-            when (val result = actionRepository.payCurrentChapter(
-                requireNotNull(state.book?.bookUrl), state.chapterIndex,
-            )) {
-                is MangaReaderActionPaymentResult.OpenUrl -> _effects.tryEmit(
-                    MangaReaderEffect.OpenPaymentUrl(
-                        result.url,
-                        result.sourceOrigin,
-                        result.sourceName,
-                        result.sourceType,
-                    )
-                )
-                MangaReaderActionPaymentResult.Refreshed -> executeSession(
-                    MangaSessionCommand.RetryChapter(state.chapterIndex)
-                )
-            }
         }
     }
 
@@ -570,9 +480,6 @@ class MangaReaderViewModel(
 
         refreshContentJob?.cancel()
         refreshContentJob = viewModelScope.launch {
-            val sourceCustomButtonAvailable = actionRepository
-                .refreshSource(book.sourceOrigin)
-                ?.customButton == true
             val previousItems = makePreviousItems(session.previousChapter)
             val nextItems = makeNextItems(session.nextChapter)
             val items = (previousItems + chapterItems(current.chapter) + nextItems).toImmutableList()
@@ -619,7 +526,6 @@ class MangaReaderViewModel(
                     sourceName = book.sourceName,
                     sourceUrl = book.sourceOrigin,
                     sourceType = book.sourceType,
-                    sourceCustomButtonAvailable = sourceCustomButtonAvailable,
                     inBookshelf = book.inBookshelf,
                     pages = items,
                     navigationId = if (old.pages.map { it.key } != items.map { it.key }) {
@@ -631,7 +537,6 @@ class MangaReaderViewModel(
                     pageCount = if (positionChanged) current.chapter.pages.size else old.pageCount,
                     chapterIndex = session.chapterIndex,
                     chapterCount = session.chapterCount,
-                    cacheAvailable = !book.isLocal,
                     isLoading = false,
                     isChapterLoading = false,
                     pendingChapterIndex = null,
@@ -992,37 +897,6 @@ class MangaReaderViewModel(
         refreshContentJob?.cancel()
         showExplicitChapterPlaceholder(chapterIndex, pageIndex, errorMessage = null)
         executeSession(MangaSessionCommand.OpenChapter(chapterIndex, pageIndex))
-    }
-
-    private fun cacheChapters(selection: MangaCacheSelection) {
-        val state = _uiState.value
-        if (!state.cacheAvailable || state.chapterCount <= 0) return
-        if (selection == MangaCacheSelection.FOLLOWING && state.chapterIndex >= state.chapterCount - 1) {
-            enqueueMessage(resId = R.string.manga_reader_no_next_chapter)
-            _uiState.update { it.copy(activeSheet = null) }
-            return
-        }
-        _uiState.update { it.copy(activeSheet = null) }
-        launchAction(successMessageRes = R.string.manga_reader_cache_enqueued) {
-            when (selection) {
-                MangaCacheSelection.CURRENT -> cacheBookChaptersUseCase.execute(
-                    state.bookUrl,
-                    listOf(state.chapterIndex),
-                )
-
-                MangaCacheSelection.FOLLOWING -> cacheBookChaptersUseCase.executeRange(
-                    state.bookUrl,
-                    state.chapterIndex + 1,
-                    state.chapterCount - 1,
-                )
-
-                MangaCacheSelection.ALL -> cacheBookChaptersUseCase.executeRange(
-                    state.bookUrl,
-                    0,
-                    state.chapterCount - 1,
-                )
-            }
-        }
     }
 
     private fun executePageAction(action: MangaPageAction) {

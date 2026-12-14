@@ -59,7 +59,6 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun RuleSubRouteScreen(
     onBackClick: () -> Unit,
-    onImportBookSource: (String) -> Unit,
     viewModel: RuleSubViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
@@ -71,7 +70,9 @@ fun RuleSubRouteScreen(
                 is RuleSubEffect.OpenRule -> {
                     val ruleSub = effect.rule
                     when (ruleSub.type) {
-                        RuleSubType.BOOK_SOURCE -> onImportBookSource(ruleSub.url)
+                RuleSubType.BOOK_SOURCE -> context.toastOnUi(
+                    context.getString(io.legado.app.R.string.legacy_book_source_removed)
+                )
                         RuleSubType.RSS_SOURCE ->
                             (context as? AppCompatActivity)?.showDialogFragment(
                                 ImportRssSourceDialog(ruleSub.url)

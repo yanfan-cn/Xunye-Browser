@@ -9,7 +9,6 @@ import io.legado.app.R
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppConst.imagePathKey
 import io.legado.app.constant.SourceType
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.http.newCallResponseBody
 import io.legado.app.help.http.okHttpClient
@@ -24,7 +23,6 @@ import org.apache.commons.text.StringEscapeUtils
 
 class WebViewModel(
     application: Application,
-    private val bookSourceRepository: BookSourceRepository,
 ) : BaseViewModel(application) {
     var intent: Intent? = null
     var baseUrl: String = ""
@@ -106,11 +104,9 @@ class WebViewModel(
                 // SPEC-266: avoid NPE when verification Intent lost extras under rapid leave.
                 val url = intent?.getStringExtra("url")?.takeIf { it.isNotBlank() }
                     ?: return@execute
-                val source = bookSourceRepository.getBookSource(sourceOrigin)
                 html = AnalyzeUrl(
                     url,
                     headerMapF = headerMap,
-                    source = source,
                     coroutineContext = coroutineContext
                 ).getStrResponseAwait(useWebView = false).body
                 SourceVerificationHelp.setResult(sourceOrigin, html ?: "")

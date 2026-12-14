@@ -107,7 +107,11 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
         viewModel.successLive.observe(this) {
             when (it.first) {
                 "bookSource" -> {
-                    startActivity(MainActivity.createBookSourceManageIntent(this, it.second))
+                    android.widget.Toast.makeText(
+                        this,
+            getString(io.legado.app.R.string.legacy_book_source_removed),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                     finish()
                 }
                 "rssSource" -> showDialogFragment(ImportRssSourceDialog(it.second, true))

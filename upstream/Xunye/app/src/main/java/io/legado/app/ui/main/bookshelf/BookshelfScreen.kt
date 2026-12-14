@@ -164,7 +164,6 @@ fun BookshelfRouteScreen(
     onScrollToTopRequestHandled: (Long) -> Unit = {},
     onBookClick: (BookShelfItem, String?) -> Unit,
     onBookLongClick: (book: BookShelfItem, sharedCoverKey: String?) -> Unit,
-    onNavigateToSearch: (String) -> Unit,
     /** SPEC-025: tablet bookshelf ← back to browser Home. */
     onNavigateBackToBrowser: (() -> Unit)? = null,
     onNavigateToRemoteImport: () -> Unit,
@@ -197,7 +196,6 @@ fun BookshelfRouteScreen(
         onScrollToTopRequestHandled = onScrollToTopRequestHandled,
         onBookClick = onBookClick,
         onBookLongClick = onBookLongClick,
-        onNavigateToSearch = onNavigateToSearch,
         onNavigateBackToBrowser = onNavigateBackToBrowser,
         onNavigateToRemoteImport = onNavigateToRemoteImport,
         onNavigateToLocalImport = onNavigateToLocalImport,
@@ -223,7 +221,6 @@ fun BookshelfScreen(
     onScrollToTopRequestHandled: (Long) -> Unit = {},
     onBookClick: (BookShelfItem, String?) -> Unit,
     onBookLongClick: (book: BookShelfItem, sharedCoverKey: String?) -> Unit,
-    onNavigateToSearch: (String) -> Unit,
     onNavigateBackToBrowser: (() -> Unit)? = null,
     onNavigateToRemoteImport: () -> Unit,
     onNavigateToLocalImport: (autoPick: String?) -> Unit,
@@ -361,16 +358,6 @@ fun BookshelfScreen(
         }
         onIntent(BookshelfIntent.UploadResultConsumed)
     }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            uri?.let {
-                val groupId = uiState.groups.getOrNull(uiState.selectedGroupIndex)?.groupId ?: -1L
-                onIntent(BookshelfIntent.ImportFromUri(it, groupId))
-            }
-        }
-    )
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -553,14 +540,10 @@ fun BookshelfScreen(
     var showTopBarMenu by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     val onSearchClick = {
-        if (uiState.settings.bookshelfSearchActionDirectToSearch) {
-            onNavigateToSearch(uiState.searchKey.trim())
-        } else {
-            val active = !uiState.isSearch
-            onIntent(BookshelfIntent.SetSearchMode(active))
-            if (!active && uiState.selectedGroupId != currentTabGroupId) {
-                onIntent(BookshelfIntent.ChangeGroup(currentTabGroupId))
-            }
+        val active = !uiState.isSearch
+        onIntent(BookshelfIntent.SetSearchMode(active))
+        if (!active && uiState.selectedGroupId != currentTabGroupId) {
+            onIntent(BookshelfIntent.ChangeGroup(currentTabGroupId))
         }
     }
 
@@ -585,9 +568,7 @@ fun BookshelfScreen(
                 onSearchClick = onSearchClick,
                 onSearchQueryChange = { onIntent(BookshelfIntent.SetSearchKey(it)) },
                 onSearchSubmit = { rawQuery ->
-                    rawQuery.trim()
-                        .takeIf { it.isNotEmpty() }
-                        ?.let(onNavigateToSearch)
+                    onIntent(BookshelfIntent.SetSearchKey(rawQuery.trim()))
                 },
                 onClearSearch = { onIntent(BookshelfIntent.SetSearchKey("")) },
                 onExitEditMode = exitEditMode,
@@ -614,17 +595,6 @@ fun BookshelfScreen(
                             },
                             symbol = Symbols.Delete,
                             contentDescription = stringResource(R.string.delete)
-                        )
-                    }
-                    AnimatedVisibility(visible = isEditMode) {
-                        TopBarActionButton(
-                            onClick = {
-                                if (selectedBookUrls.isNotEmpty()) {
-                                    onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.BatchDownloadConfirmDialog))
-                                }
-                            },
-                            symbol = Symbols.Download,
-                            contentDescription = stringResource(R.string.action_download)
                         )
                     }
                     AnimatedVisibility(visible = isEditMode) {
@@ -701,28 +671,12 @@ fun BookshelfScreen(
                                     leadingIcon = { SymbolIcon(Symbols.Wifi, null) }
                                 )
                                 RoundDropdownMenuItem(
-                                    text = stringResource(R.string.update_toc),
-                                    onClick = {
-                                        onIntent(BookshelfIntent.RefreshToc(uiState.items))
-                                        dismiss()
-                                    },
-                                    leadingIcon = { SymbolIcon(Symbols.Refresh, null) }
-                                )
-                                RoundDropdownMenuItem(
                                     text = stringResource(R.string.group_manage),
                                     onClick = {
                                         onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.GroupManageSheet))
                                         dismiss()
                                     },
                                     leadingIcon = { SymbolIcon(Symbols.ViewCarousel, null) }
-                                )
-                                RoundDropdownMenuItem(
-                                    text = stringResource(R.string.add_url),
-                                    onClick = {
-                                        onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.AddUrlDialog))
-                                        dismiss()
-                                    },
-                                    leadingIcon = { SymbolIcon(Symbols.Link, null) }
                                 )
                                 RoundDropdownMenuItem(
                                     text = stringResource(R.string.bookshelf_management),
@@ -742,14 +696,6 @@ fun BookshelfScreen(
                                         dismiss()
                                     },
                                     leadingIcon = { SymbolIcon(Symbols.UploadFile, null) }
-                                )
-                                RoundDropdownMenuItem(
-                                    text = stringResource(R.string.import_bookshelf),
-                                    onClick = {
-                                        onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ImportSheet))
-                                        dismiss()
-                                    },
-                                    leadingIcon = { SymbolIcon(Symbols.CloudDownload, null) }
                                 )
                                 RoundDropdownMenuItem(
                                     text = stringResource(R.string.log),
@@ -929,7 +875,7 @@ fun BookshelfScreen(
         Box(Modifier.fillMaxSize()) {
             AppPullToRefresh(
                 isRefreshing = uiState.isRefreshing,
-                onRefresh = { onIntent(BookshelfIntent.RefreshBooks(uiState.items)) },
+                onRefresh = {},
                 enabled = pullToRefreshEnabled,
                 topPadding = stableTopPadding,
                 scrollBehavior = scrollBehavior
@@ -1083,7 +1029,7 @@ fun BookshelfScreen(
                                 onDragStarted = {},
                                 onMoveBook = { _, _, _ -> },
                                 onDragFinished = {},
-                                onGlobalSearch = { onNavigateToSearch(uiState.searchKey.trim()) },
+                                onGlobalSearch = {},
                                 onBookClick = openBook,
                                 onBookLongClick = onBookLongClick,
                                 onLockedBookClick = requestBookUnlock,
@@ -1169,7 +1115,7 @@ fun BookshelfScreen(
                                             onDragFinished = {
                                                 if (isSelectedGroup) onIntent(BookshelfIntent.FinishDragging)
                                             },
-                                            onGlobalSearch = { onNavigateToSearch(uiState.searchKey.trim()) },
+                                            onGlobalSearch = {},
                                             onBookClick = openBook,
                                             onBookLongClick = onBookLongClick,
                                             onLockedBookClick = requestBookUnlock,
@@ -1328,7 +1274,6 @@ fun BookshelfScreen(
         onIntent = onIntent,
         allGroups = allGroups,
         selectedBookUrls = selectedBookUrls,
-        importLauncher = importLauncher,
         exportLauncher = exportLauncher,
         clearSelection = clearSelection
     )
@@ -1424,7 +1369,6 @@ private fun BookshelfOverlays(
     onIntent: (BookshelfIntent) -> Unit,
     allGroups: List<BookGroup>,
     selectedBookUrls: Set<String>,
-    importLauncher: ManagedActivityResultLauncher<Array<String>, Uri?>,
     exportLauncher: ManagedActivityResultLauncher<String, Uri?>,
     clearSelection: () -> Unit
 ) {
@@ -1498,30 +1442,6 @@ private fun BookshelfOverlays(
         }
     )
 
-    SourceInputDialog(
-        show = activeOverlay == BookshelfOverlay.AddUrlDialog,
-        title = stringResource(R.string.add_book_url),
-        onDismissRequest = { onIntent(BookshelfIntent.DismissOverlay) },
-        onConfirm = { url ->
-            onIntent(BookshelfIntent.AddBookByUrl(url))
-            onIntent(BookshelfIntent.DismissOverlay)
-        }
-    )
-
-    FilePickerSheet(
-        show = activeOverlay == BookshelfOverlay.ImportSheet,
-        onDismissRequest = { onIntent(BookshelfIntent.DismissOverlay) },
-        title = stringResource(R.string.import_bookshelf),
-        onSelectSysFile = { types ->
-            importLauncher.launch(types)
-            onIntent(BookshelfIntent.DismissOverlay)
-        },
-        onManualInput = {
-            onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.AddUrlDialog))
-        },
-        allowExtensions = arrayOf("json", "txt")
-    )
-
     FilePickerSheet(
         show = activeOverlay == BookshelfOverlay.ExportSheet,
         onDismissRequest = { onIntent(BookshelfIntent.DismissOverlay) },
@@ -1539,20 +1459,6 @@ private fun BookshelfOverlays(
     AppLogSheet(
         show = activeOverlay == BookshelfOverlay.LogSheet,
         onDismissRequest = { onIntent(BookshelfIntent.DismissOverlay) }
-    )
-
-    AppAlertDialog(
-        show = activeOverlay == BookshelfOverlay.BatchDownloadConfirmDialog,
-        onDismissRequest = { onIntent(BookshelfIntent.DismissOverlay) },
-        title = stringResource(R.string.draw),
-        text = stringResource(R.string.sure_cache_book),
-        confirmText = stringResource(android.R.string.ok),
-        onConfirm = {
-            onIntent(BookshelfIntent.DismissOverlay)
-            onIntent(BookshelfIntent.DownloadBooks(selectedBookUrls))
-        },
-        dismissText = stringResource(android.R.string.cancel),
-        onDismiss = { onIntent(BookshelfIntent.DismissOverlay) }
     )
 
     // SPEC-206: 选择模式批量删除确认（含本地源文件勾选）。

@@ -21,7 +21,6 @@ import io.legado.app.help.book.update
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadSettingsGateway
 import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.AudioPlayService
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.startService
@@ -120,7 +119,6 @@ object AudioPlay : CoroutineScope by MainScope() {
             postEvent(EventBus.PLAY_MODE_CHANGED, it)
         }
         upDurChapter()
-        SourceCallBack.callBackBook(SourceCallBack.START_READ, bookSource, book, durChapter)
         postEvent(EventBus.AUDIO_BUFFER_PROGRESS, 0)
     }
 
@@ -167,30 +165,11 @@ object AudioPlay : CoroutineScope by MainScope() {
                     return
                 }
                 upLoading(true)
-                WebBook.getContent(this, bookSource, book, chapter)
-                    .onSuccess { content ->
-                        if (content.isEmpty()) {
-                            appCtx.toastOnUi(appCtx.getString(R.string.x_misc_no_resource_link))
-                            // 加载失败时清空歌词
-                            durLyric = null
-                            callback?.upLyric(null)
-                        } else {
-                            contentLoadFinish(chapter, content)
-                        }
-                    }.onError { error ->
-                        AppLog.put("获取资源链接出错\n$error", error, true)
-                        upLoading(false)
-                        // 加载失败时清空歌词
-                        durLyric = null
-                        callback?.upLyric(null)
-                    }.onCancel {
-                        removeLoading(index)
-                        // 取消加载时清空歌词
-                        durLyric = null
-                        callback?.upLyric(null)
-                    }.onFinally {
-                        removeLoading(index)
-                    }
+                upLoading(false)
+                removeLoading(index)
+                appCtx.toastOnUi(appCtx.getString(R.string.legacy_book_source_removed))
+                durLyric = null
+                callback?.upLyric(null)
             } else {
                 removeLoading(index)
                 appCtx.toastOnUi("book or source is null")
@@ -414,7 +393,6 @@ object AudioPlay : CoroutineScope by MainScope() {
                         book.getUseReplaceRule(otherSettingsGateway.currentSettings.replaceEnableDefault),
                         chineseConverterType = readSettingsGateway.currentSettings.chineseConverterType,
                     )
-                    SourceCallBack.callBackBook(SourceCallBack.SAVE_READ, bookSource, book, it)
                 }
             }
             book.update()

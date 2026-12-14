@@ -66,7 +66,6 @@ import io.legado.app.help.book.isOnLineTxt
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.SelectItem
-import io.legado.app.model.CacheBook
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
@@ -2489,11 +2488,9 @@ class ReadBookController(
                 // Handled directly by ViewModel — effect not currently emitted
             }
             is ReadBookEffect.DownloadChapters -> {
-                ReadBook.book?.let { book ->
-                    activity.lifecycleScope.launch {
-                        CacheBook.start(activity, book, effect.start, effect.end)
-                    }
-                }
+                activity.toastOnUi(
+                    activity.getString(io.legado.app.R.string.legacy_book_source_removed)
+                )
             }
 
             // ── Other Activity operations ──

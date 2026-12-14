@@ -7,8 +7,6 @@ import io.legado.app.data.entities.RssSource
 import io.legado.app.data.repository.RssSourceEditRepository
 import io.legado.app.help.source.sortUrls
 import io.legado.app.model.Debug
-import io.legado.app.ui.book.source.debug.BookSourceDebugEntryUi
-import io.legado.app.ui.book.source.debug.BookSourceDebugStatus
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,7 +46,7 @@ class RssSourceDebugViewModel(
         val loaded = url?.let { repository.findByUrl(it) }
         source = loaded
         if (loaded == null) {
-            _uiState.update { it.copy(status = BookSourceDebugStatus.Failed) }
+            _uiState.update { it.copy(status = RssDebugStatus.Failed) }
             _effects.tryEmit(
                 RssSourceDebugEffect.ShowMessage(appCtx.getString(R.string.x_rss_rss_source_not_loaded))
             )
@@ -73,7 +71,7 @@ class RssSourceDebugViewModel(
                 add(RssSourceDebugExampleUi(it.first, RssSourceDebugTarget.Sort, it.second))
             }
         }.distinctBy { it.target to it.value }.toImmutableList()
-        _uiState.update { it.copy(sourceName = loaded.sourceName, query = "我的", examples = examples, status = BookSourceDebugStatus.Idle) }
+        _uiState.update { it.copy(sourceName = loaded.sourceName, query = "我的", examples = examples, status = RssDebugStatus.Idle) }
     }
 
     private fun start() {
@@ -91,7 +89,7 @@ class RssSourceDebugViewModel(
             return
         }
         session?.cancel()
-        _uiState.update { it.copy(entries = persistentListOf(), status = BookSourceDebugStatus.Running) }
+        _uiState.update { it.copy(entries = persistentListOf(), status = RssDebugStatus.Running) }
         val key = if (state.target == RssSourceDebugTarget.Sort) "分类::${state.query}" else state.query
         session = Debug.startDebug(viewModelScope, rss, key).also(::collectSession)
     }
@@ -99,8 +97,8 @@ class RssSourceDebugViewModel(
         session?.cancel()
         session = null
         _uiState.update { state ->
-            if (state.status == BookSourceDebugStatus.Running) {
-                state.copy(status = BookSourceDebugStatus.Cancelled)
+            if (state.status == RssDebugStatus.Running) {
+                state.copy(status = RssDebugStatus.Cancelled)
             } else state
         }
     }
@@ -109,14 +107,14 @@ class RssSourceDebugViewModel(
             debugSession.events.collect(::onDebugEvent)
             if (session === debugSession) {
                 session = null
-                _uiState.update { state -> if (state.status == BookSourceDebugStatus.Running) state.copy(status = BookSourceDebugStatus.Cancelled) else state }
+                _uiState.update { state -> if (state.status == RssDebugStatus.Running) state.copy(status = RssDebugStatus.Cancelled) else state }
             }
         }
     }
     private fun onDebugEvent(event: Debug.Event) {
         _uiState.update { state -> state.copy(
-            entries = (state.entries + BookSourceDebugEntryUi(ids.incrementAndGet(), event.kind, event.message, event.timestamp, event.elapsedMillis)).takeLast(1000).toImmutableList(),
-            status = when (event.kind) { Debug.EventKind.Error -> BookSourceDebugStatus.Failed; Debug.EventKind.Completed -> BookSourceDebugStatus.Success; else -> state.status }
+            entries = (state.entries + RssDebugEntryUi(ids.incrementAndGet(), event.kind, event.message, event.timestamp, event.elapsedMillis)).takeLast(1000).toImmutableList(),
+            status = when (event.kind) { Debug.EventKind.Error -> RssDebugStatus.Failed; Debug.EventKind.Completed -> RssDebugStatus.Success; else -> state.status }
         ) }
     }
     override fun onCleared() { session?.cancel(); session = null; super.onCleared() }

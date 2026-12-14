@@ -109,20 +109,6 @@ class ReadMangaActivity : BaseComposeActivity(imageBg = false), MangaReaderKeyHo
                     }
                 }
             },
-            onOpenSourceLogin = { sourceUrl ->
-                startActivity(
-                    MainActivity.createSourceLoginIntent(
-                        this,
-                        SourceLoginType.BookSource,
-                        sourceUrl,
-                    )
-                )
-            },
-            onOpenSourceEdit = { sourceUrl ->
-                sourceEditActivity.launch(
-                    MainActivity.createBookSourceEditIntent(this, sourceUrl)
-                )
-            },
             onOpenWebView = { title, url, sourceOrigin, sourceName, sourceType ->
                 startActivity(
                     MainActivity.createWebViewIntent(

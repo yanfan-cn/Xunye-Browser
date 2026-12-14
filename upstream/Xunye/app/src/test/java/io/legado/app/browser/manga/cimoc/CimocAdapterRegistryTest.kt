@@ -1,4 +1,4 @@
-﻿package io.legado.app.browser.manga.cimoc
+package io.legado.app.browser.manga.cimoc
 
 import org.junit.Assert.assertTrue
 import org.junit.Test

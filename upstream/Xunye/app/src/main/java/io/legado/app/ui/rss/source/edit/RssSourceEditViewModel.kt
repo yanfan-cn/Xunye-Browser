@@ -14,7 +14,7 @@ import io.legado.app.help.RuleComplete
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.source.removeSortCache
 import io.legado.app.model.SharedJsScope
-import io.legado.app.ui.book.source.edit.BookSourceEditFieldUi
+import io.legado.app.ui.widget.components.sourceEdit.SourceEditFieldUi
 import io.legado.app.ui.widget.components.variable.VariableEditorUiState
 import io.legado.app.utils.GSON
 import kotlinx.collections.immutable.toImmutableList
@@ -142,7 +142,7 @@ class RssSourceEditViewModel(
     }
     private fun import(text:String)=runCatching{GSON.fromJson(text,RssSource::class.java)}.onSuccess{apply(it);_uiState.update{s->s.copy(dirty=true)}}.onFailure{_effects.tryEmit(RssSourceEditEffect.Message(it.localizedMessage?:app.getString(R.string.x_rss_format_invalid)))}
     private data class F(val k:String,val r:Int?=null,val l:String?=null)
-    private fun groups()=SPECS.mapValues{(_,v)->v.map{BookSourceEditFieldUi(it.k,it.r,it.l,json.get(it.k)?.takeUnless{e->e.isJsonNull}?.asString.orEmpty())}.toImmutableList()}.toImmutableMap()
+    private fun groups()=SPECS.mapValues{(_,v)->v.map{SourceEditFieldUi(it.k,it.r,it.l,json.get(it.k)?.takeUnless{e->e.isJsonNull}?.asString.orEmpty())}.toImmutableList()}.toImmutableMap()
     companion object {
         private fun f(k:String,r:Int)=F(k,r)
         private val SPECS=mapOf(

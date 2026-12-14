@@ -3,16 +3,11 @@ package io.legado.app.model
 import android.annotation.SuppressLint
 import android.util.Log
 import io.legado.app.BuildConfig
-import io.legado.app.data.entities.Book
-import io.legado.app.data.entities.BookChapter
-import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.data.entities.RssSource
-import io.legado.app.help.book.isWebFile
-import io.legado.app.help.coroutine.CompositeCoroutine
+import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.sortUrls
 import io.legado.app.model.rss.Rss
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.stackTraceStr
@@ -25,11 +20,14 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * RSS 规则调试会话。书源解析引擎已移除，这里只保留 RSS 的调试能力。
+ */
 object Debug {
     private val nextSessionId = AtomicLong()
     private var activeSession: Session? = null
     private var debugSource: String? = null
-    private val tasks: CompositeCoroutine = CompositeCoroutine()
+    private val tasks = mutableListOf<Coroutine<*>>()
 
     @SuppressLint("ConstantLocale")
     private val debugTimeFormat = SimpleDateFormat("[mm:ss.SSS]", Locale.getDefault())
@@ -80,6 +78,7 @@ object Debug {
 
     @Synchronized
     private fun replaceSession(sourceUrl: String): Session {
+        tasks.forEach { it.cancel() }
         tasks.clear()
         activeSession?.close()
         debugSource = sourceUrl
@@ -90,6 +89,7 @@ object Debug {
     @Synchronized
     private fun cancel(session: Session) {
         if (activeSession?.id != session.id) return
+        tasks.forEach { it.cancel() }
         tasks.clear()
         activeSession = null
         debugSource = null
@@ -189,7 +189,13 @@ object Debug {
         return session
     }
 
-    private fun rssSortDebug(scope: CoroutineScope, rssSource: RssSource, name: String, url: String, key: String? = null) {
+    private fun rssSortDebug(
+        scope: CoroutineScope,
+        rssSource: RssSource,
+        name: String,
+        url: String,
+        key: String? = null
+    ) {
         Rss.getArticles(scope, name, url, rssSource, 1, key)
             .onSuccess {
                 if (it.first.isEmpty()) {
@@ -233,155 +239,6 @@ object Debug {
             }
     }
 
-    fun startDebug(scope: CoroutineScope, bookSource: BookSource, key: String): Session {
-        val session = replaceSession(bookSource.bookSourceUrl)
-        when {
-            key.isAbsUrl() -> {
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                book.bookUrl = key
-                log(bookSource.bookSourceUrl, "⇒开始访问详情页:$key")
-                infoDebug(scope, bookSource, book)
-            }
-
-            key.contains("::") -> {
-                val url = key.substringAfter("::")
-                log(bookSource.bookSourceUrl, "⇒开始访问发现页:$url")
-                exploreDebug(scope, bookSource, url)
-            }
-
-            key.startsWith("++") -> {
-                val url = key.substring(2)
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                book.tocUrl = url
-                log(bookSource.bookSourceUrl, "⇒开始访目录页:$url")
-                tocDebug(scope, bookSource, book)
-            }
-
-            key.startsWith("--") -> {
-                val url = key.substring(2)
-                val book = Book()
-                book.origin = bookSource.bookSourceUrl
-                log(bookSource.bookSourceUrl, "⇒开始访正文页:$url")
-                val chapter = BookChapter()
-                chapter.title = "调试"
-                chapter.url = url
-                contentDebug(scope, bookSource, book, chapter, null)
-            }
-
-            else -> {
-                log(bookSource.bookSourceUrl, "⇒开始搜索关键字:$key")
-                searchDebug(scope, bookSource, key)
-            }
-        }
-        return session
-    }
-
-    private fun exploreDebug(scope: CoroutineScope, bookSource: BookSource, url: String) {
-        log(debugSource, "︾开始解析发现页")
-        val explore = WebBook.exploreBook(scope, bookSource, url, 1)
-            .onSuccess { exploreBooks ->
-                if (exploreBooks.isNotEmpty()) {
-                    log(debugSource, "︽发现页解析完成")
-                    log(debugSource, showTime = false)
-                    infoDebug(scope, bookSource, exploreBooks[0].toBook())
-                } else {
-                    log(debugSource, "︽未获取到书籍", state = -1)
-                }
-            }
-            .onError {
-                log(debugSource, it.stackTraceStr, state = -1)
-            }
-        tasks.add(explore)
-    }
-
-    private fun searchDebug(scope: CoroutineScope, bookSource: BookSource, key: String) {
-        log(debugSource, "︾开始解析搜索页")
-        val search = WebBook.searchBook(scope, bookSource, key, 1)
-            .onSuccess { searchBooks ->
-                if (searchBooks.isNotEmpty()) {
-                    log(debugSource, "︽搜索页解析完成")
-                    log(debugSource, showTime = false)
-                    infoDebug(scope, bookSource, searchBooks[0].toBook())
-                } else {
-                    log(debugSource, "︽未获取到书籍", state = -1)
-                }
-            }
-            .onError {
-                log(debugSource, it.stackTraceStr, state = -1)
-            }
-        tasks.add(search)
-    }
-
-    private fun infoDebug(scope: CoroutineScope, bookSource: BookSource, book: Book) {
-        if (book.tocUrl.isNotBlank()) {
-            log(debugSource, "≡已获取目录链接,跳过详情页")
-            log(debugSource, showTime = false)
-            tocDebug(scope, bookSource, book)
-            return
-        }
-        log(debugSource, "︾开始解析详情页")
-        val info = WebBook.getBookInfo(scope, bookSource, book)
-            .onSuccess {
-                log(debugSource, "︽详情页解析完成")
-                log(debugSource, showTime = false)
-                if (!book.isWebFile) {
-                    tocDebug(scope, bookSource, book)
-                } else {
-                    log(debugSource, "≡文件类书源跳过解析目录", state = 1000)
-                }
-            }
-            .onError {
-                log(debugSource, it.stackTraceStr, state = -1)
-            }
-        tasks.add(info)
-    }
-
-    private fun tocDebug(scope: CoroutineScope, bookSource: BookSource, book: Book) {
-        log(debugSource, "︾开始解析目录页")
-        val chapterList = WebBook.getChapterList(scope, bookSource, book)
-            .onSuccess { chapters ->
-                log(debugSource, "︽目录页解析完成")
-                log(debugSource, showTime = false)
-                val toc = chapters.filter { !(it.isVolume && it.url.startsWith(it.title)) }
-                if (toc.isEmpty()) {
-                    log(debugSource, "≡没有正文章节", state = -1)
-                    return@onSuccess
-                }
-                val secondChapter = toc.getOrNull(1)
-                val nextChapterUrl = if (secondChapter == null) toc.first().url else secondChapter.url
-                contentDebug(scope, bookSource, book, toc.first(), nextChapterUrl)
-            }
-            .onError {
-                log(debugSource, it.stackTraceStr, state = -1)
-            }
-        tasks.add(chapterList)
-    }
-
-    private fun contentDebug(
-        scope: CoroutineScope,
-        bookSource: BookSource,
-        book: Book,
-        bookChapter: BookChapter,
-        nextChapterUrl: String?
-    ) {
-        log(debugSource, "︾开始解析正文页")
-        val content = WebBook.getContent(
-            scope = scope,
-            bookSource = bookSource,
-            book = book,
-            bookChapter = bookChapter,
-            nextChapterUrl = nextChapterUrl,
-            needSave = false
-        ).onSuccess {
-            log(debugSource, "︽正文页解析完成", state = 1000)
-        }.onError {
-            log(debugSource, it.stackTraceStr, state = -1)
-        }
-        tasks.add(content)
-    }
-
     enum class EventKind {
         Message, SearchSource, InfoSource, TocSource, ContentSource, Error, Completed;
 
@@ -415,8 +272,12 @@ object Debug {
             }
         }
 
-        internal fun close() { channel.close() }
+        internal fun close() {
+            channel.close()
+        }
 
-        fun cancel() { Debug.cancel(this) }
+        fun cancel() {
+            Debug.cancel(this)
+        }
     }
 }

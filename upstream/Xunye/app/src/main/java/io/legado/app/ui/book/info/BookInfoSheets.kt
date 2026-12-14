@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.flow.flowOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +45,6 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.SearchBook
-import io.legado.app.domain.usecase.ChangeSourceMigrationOptions
-import io.legado.app.ui.book.changecover.ChangeCoverViewModel
 import io.legado.app.ui.book.group.GroupEditSheet
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.image.cover.CoverPaletteStore
@@ -56,17 +53,14 @@ import io.legado.app.ui.widget.components.image.cover.GeneratedCoverFace
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
-import io.legado.app.ui.widget.components.button.series.MediumTonalButton
 import io.legado.app.ui.widget.components.button.series.SmallPlainButton
+import io.legado.app.ui.widget.components.button.series.MediumTonalButton
 import io.legado.app.ui.widget.components.card.GlassCard
 import io.legado.app.ui.widget.components.card.SelectionItemCard
-import io.legado.app.ui.widget.components.changeSource.ChangeSourceSheet
 import io.legado.app.ui.widget.components.checkBox.AppCheckbox
 import io.legado.app.ui.widget.components.image.cover.CoilBookCover
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
-import io.legado.app.ui.widget.components.progressIndicator.AppLinearProgressIndicator
 import io.legado.app.ui.widget.components.text.AppText
-import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun WebFileSheet(
@@ -201,19 +195,7 @@ fun ChangeCoverSheet(
     onSelect: (String) -> Unit,
     /** SPEC-160: http(s) webpage cover when available (净读网页书). */
     webCoverUrl: String? = null,
-    viewModel: ChangeCoverViewModel = koinViewModel(key = "cover-$name-$author"),
 ) {
-    val items by remember(show) {
-        // dataFlow 若无条件 collectAsStateWithLifecycle 收集会带来副作用：
-        // ChangeCoverSheet 在编辑页（BookInfoEditContent）里是 show=false 也照样组合的，
-        // callbackFlow 收集体立即执行：查库后若结果 ≤ 1 条就 startSearch() → 用全部启用
-        // 书源并发搜书（每源执行搜索规则/登录检测脚本），这就是“每次点开编辑页都弹某书源
-        // 未登录提示”的根源。
-        // 这里只有用户真正打开换封面面板（show=true）才开始收集/自动搜索；
-        // 隐藏时收集一个空的已完成 Flow，不触发任何网络与脚本。
-        if (show) viewModel.dataFlow else flowOf(emptyList())
-    }.collectAsStateWithLifecycle(initialValue = emptyList<SearchBook>())
-    val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val pageCover = webCoverUrl?.takeIf {
         it.startsWith("http://") || it.startsWith("https://")
     }
@@ -222,33 +204,11 @@ fun ChangeCoverSheet(
         if (show) CoverPaletteStore.galleryUris(context) else emptyList()
     }
 
-    LaunchedEffect(name, author) {
-        viewModel.initData(name, author)
-    }
-    DisposableEffect(show) {
-        onDispose {
-            viewModel.stopSearch()
-        }
-    }
-
     AppModalBottomSheet(
         show = show,
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.change_cover_source),
-        endAction = {
-            MediumTonalButton(
-                onClick = { viewModel.startOrStopSearch() },
-                icon = if (isSearching) Symbols.MoreVert else Symbols.Refresh,
-                contentDescription = stringResource(
-                    if (isSearching) R.string.more_menu else R.string.refresh
-                )
-            )
-        }
     ) {
-        if (isSearching) {
-            AppLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Spacer(modifier = Modifier.height(12.dp))
-        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -355,65 +315,7 @@ fun ChangeCoverSheet(
                     }
                 }
             }
-            item(span = { GridItemSpan(3) }) {
-                AppText(
-                    text = stringResource(R.string.x_book_detail_search_covers),
-                    style = LegadoTheme.typography.titleSmallEmphasized,
-                )
-            }
-            items(items, key = { it.bookUrl + it.originName }) { item ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable {
-                            onSelect(item.coverUrl.orEmpty())
-                        }
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    CoilBookCover(
-                        name = item.name,
-                        author = item.author,
-                        path = item.coverUrl,
-                        sourceOrigin = item.origin,
-                        modifier = Modifier
-                            .width(112.dp)
-                            .aspectRatio(5f / 7f),
-                    )
-                    AppText(
-                        text = item.originName,
-                        style = LegadoTheme.typography.labelSmallEmphasized,
-                        maxLines = 2
-                    )
-                }
-            }
         }
         Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@Composable
-fun ChangeSourceSheet(
-    data: Book?,
-    onDismissRequest: () -> Unit,
-    onReplace: (BookSource, Book, List<BookChapter>, ChangeSourceMigrationOptions) -> Unit,
-    onAddAsNew: (Book, List<BookChapter>) -> Unit,
-) {
-    var cachedData by remember { mutableStateOf(data) }
-
-    if (data != null) {
-        cachedData = data
-    }
-
-    val currentData = cachedData
-    if (currentData != null) {
-        ChangeSourceSheet(
-            show = data != null,
-            oldBook = currentData,
-            onDismissRequest = onDismissRequest,
-            onReplace = onReplace,
-            onAddAsNew = onAddAsNew,
-        )
     }
 }

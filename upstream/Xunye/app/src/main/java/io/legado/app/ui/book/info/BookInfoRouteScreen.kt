@@ -30,7 +30,6 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.preferMangaReader
 import io.legado.app.help.security.BiometricUnlockLauncher
-import io.legado.app.model.SourceCallBack
 import io.legado.app.ui.book.info.edit.BookInfoEditActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.login.SourceLoginJsExtensions
@@ -63,13 +62,10 @@ fun BookInfoRouteScreen(
     onBack: () -> Unit,
     onFinish: (resultCode: Int?, afterTransition: Boolean) -> Unit,
     onOpenSearch: (String) -> Unit,
-    onOpenBookSourceEdit: (String) -> Unit,
-    onOpenSourceLogin: (String) -> Unit,
     onOpenReader: (bookUrl: String, inBookshelf: Boolean, chapterChanged: Boolean) -> Unit = { _, _, _ -> },
     onOpenMangaReader: (bookUrl: String, inBookshelf: Boolean, chapterChanged: Boolean) -> Unit = { _, _, _ -> },
     onOpenAudioPlay: (bookUrl: String, inBookshelf: Boolean) -> Unit = { _, _ -> },
     onNavigateToBookInfo: (name: String?, author: String?, bookUrl: String, origin: String?, coverPath: String?) -> Unit = { _, _, _, _, _ -> },
-    onNavigateToExploreShow: (title: String?, sourceUrl: String, exploreUrl: String?) -> Unit = { _, _, _ -> },
     onOpenCharacterDetail: (bookUrl: String, characterId: String?) -> Unit = { _, _ -> },
     onOpenCharacterNetwork: (bookUrl: String) -> Unit = {},
     onOpenCharacterList: (bookUrl: String) -> Unit = {},
@@ -177,33 +173,32 @@ fun BookInfoRouteScreen(
                 }
 
                 is BookInfoEffect.OpenToc -> tocActivityResult.launch(effect.bookUrl)
-                is BookInfoEffect.OpenBookSourceEdit -> {
-                    onOpenBookSourceEdit(effect.sourceUrl)
-                }
 
-                is BookInfoEffect.OpenSourceLogin -> {
-                    onOpenSourceLogin(effect.sourceUrl)
-                }
 
                 BookInfoEffect.OpenSelectBooksDir -> showSelectBooksDirSheet = true
 
                 is BookInfoEffect.OpenFile -> activity.openFileUri(effect.uri, effect.mimeType)
                 is BookInfoEffect.RunSourceCallback -> {
-                    runSourceCallback(activity, effect, viewModel, onOpenSearch)
+                when (val action = effect.action) {
+                    is BookInfoCallbackAction.Search -> onOpenSearch(action.keyword)
+                    is BookInfoCallbackAction.ShareText -> {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            putExtra(Intent.EXTRA_TEXT, action.text)
+                            type = "text/plain"
+                        }
+                        activity.startActivity(Intent.createChooser(intent, action.chooserTitle))
+                    }
+                    is BookInfoCallbackAction.CopyText -> activity.sendToClip(action.text)
+                    BookInfoCallbackAction.None -> Unit
                 }
+            }
 
-                is BookInfoEffect.RunIntroJs -> {
-                    runIntroJs(activity, effect)
-                }
 
 
                 is BookInfoEffect.NavigateToBookInfo -> {
                     onNavigateToBookInfo(effect.name, effect.author, effect.bookUrl, effect.origin, effect.coverPath)
                 }
 
-                is BookInfoEffect.NavigateToExploreShow -> {
-                    onNavigateToExploreShow(effect.title, effect.sourceUrl, effect.exploreUrl)
-                }
 
                 is BookInfoEffect.OpenCharacterDetail -> {
                     onOpenCharacterDetail(effect.bookUrl, effect.characterId)
@@ -277,76 +272,4 @@ fun BookInfoRouteScreen(
         animatedVisibilityScope = animatedVisibilityScope,
         sharedCoverKey = sharedCoverKey,
     )
-}
-
-private fun runSourceCallback(
-    activity: AppCompatActivity,
-    effect: BookInfoEffect.RunSourceCallback,
-    viewModel: BookInfoViewModel,
-    onOpenSearch: (String) -> Unit,
-) {
-    SourceCallBack.callBackBtn(
-        activity,
-        effect.event,
-        effect.source,
-        effect.book,
-        null,
-        result = effect.action.resultText,
-    ) {
-        when (val action = effect.action) {
-            is BookInfoCallbackAction.Search -> {
-                onOpenSearch(action.keyword)
-            }
-
-            is BookInfoCallbackAction.ShareText -> {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    putExtra(Intent.EXTRA_TEXT, action.text)
-                    type = "text/plain"
-                }
-                activity.startActivity(Intent.createChooser(intent, action.chooserTitle))
-            }
-
-            is BookInfoCallbackAction.CopyText -> {
-                activity.sendToClip(action.text)
-            }
-
-            BookInfoCallbackAction.ClearCache -> {
-                viewModel.clearCache()
-            }
-
-            BookInfoCallbackAction.None -> Unit
-        }
-    }
-}
-
-/**
- * 书源 callBackJs 使用的 result 变量，取值与旧版 BookInfoActivity 各点击入口一致：
- * 作者/书名/标签点击传关键字，分享与复制传对应文本，其余为空。
- */
-private val BookInfoCallbackAction.resultText: String?
-    get() = when (this) {
-        is BookInfoCallbackAction.Search -> keyword
-        is BookInfoCallbackAction.ShareText -> text
-        is BookInfoCallbackAction.CopyText -> text
-        BookInfoCallbackAction.ClearCache -> null
-        BookInfoCallbackAction.None -> null
-    }
-
-private fun runIntroJs(activity: AppCompatActivity, effect: BookInfoEffect.RunIntroJs) {
-    val source = effect.source ?: return
-    activity.lifecycleScope.launch(IO) {
-        try {
-            val java = SourceLoginJsExtensions(activity, source)
-            runScriptWithContext {
-                source.evalJS(effect.click) {
-                    put("result", null)
-                    put("java", java)
-                    put("book", effect.book)
-                }
-            }
-        } catch (e: Throwable) {
-            AppLog.put("${source.bookSourceName}: ${e.localizedMessage}", e)
-            activity.toastOnUi("${effect.name} click error\n${e.localizedMessage}")
-        }
-    }
 }

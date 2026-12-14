@@ -108,7 +108,6 @@ import io.legado.app.ui.book.manga.config.MangaWidePageMode
 import io.legado.app.ui.book.manga.config.MangaZoomStartPosition
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.button.series.MediumOutlinedButton
-import io.legado.app.ui.widget.components.changeSource.ChangeSourceSheet
 import io.legado.app.ui.widget.components.progressIndicator.AppCircularProgressIndicator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -287,9 +286,6 @@ fun MangaReaderScreen(
     if (state.activeSheet == MangaReaderSheet.SourceActions) {
         MangaReaderSourceActionsSheet(state, onIntent)
     }
-    if (state.activeSheet == MangaReaderSheet.CacheActions) {
-        MangaReaderCacheActionsSheet(state, onIntent)
-    }
     (state.activeSheet as? MangaReaderSheet.PageActions)?.let { sheet ->
         MangaReaderPageActionsSheet(sheet.companionPageKey != null, onIntent)
     }
@@ -303,28 +299,6 @@ fun MangaReaderScreen(
             onDismissRequest = { onIntent(MangaReaderIntent.DismissSheet) },
         )
     }
-    if (state.activeSheet == MangaReaderSheet.ChangeSource) {
-        val oldBook = remember(state.changeSourceBook) {
-            state.changeSourceBook?.toBook()
-        }
-        oldBook?.let {
-            ChangeSourceSheet(
-                show = true,
-                oldBook = it,
-                fromReadBookActivity = true,
-                allowAddAsNew = true,
-                dismissOnReplaceStart = true,
-                onDismissRequest = { onIntent(MangaReaderIntent.DismissSheet) },
-                onReplace = { _, book, toc, _ ->
-                    onIntent(MangaReaderIntent.DismissSheet)
-                    onIntent(MangaReaderIntent.ChangeSourceBook(book, toc))
-                },
-                onAddAsNew = { book, toc ->
-                    onIntent(MangaReaderIntent.AddExternalBookToShelf(book, toc))
-                },
-            )
-        }
-    }
     AppAlertDialog(
         show = state.activeDialog is MangaReaderDialog.AddToShelf,
         onDismissRequest = { onIntent(MangaReaderIntent.DismissDialog) },
@@ -334,17 +308,6 @@ fun MangaReaderScreen(
         onConfirm = { onIntent(MangaReaderIntent.AddCurrentBookToShelf) },
         dismissText = stringResource(R.string.cancel),
         onDismiss = { onIntent(MangaReaderIntent.DiscardCurrentBookAndExit) },
-    )
-    val payDialog = state.activeDialog as? MangaReaderDialog.ConfirmPay
-    AppAlertDialog(
-        show = payDialog != null,
-        onDismissRequest = { onIntent(MangaReaderIntent.DismissDialog) },
-        title = stringResource(R.string.chapter_pay),
-        text = payDialog?.chapterName,
-        confirmText = stringResource(R.string.ok),
-        onConfirm = { onIntent(MangaReaderIntent.PayCurrentChapter) },
-        dismissText = stringResource(R.string.cancel),
-        onDismiss = { onIntent(MangaReaderIntent.DismissDialog) },
     )
     val progressDialog = state.activeDialog as? MangaReaderDialog.ConfirmProgress
     AppAlertDialog(

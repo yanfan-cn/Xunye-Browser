@@ -353,12 +353,6 @@ private fun MangaMenuMergedActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MergedMangaIconButton(
-            Symbols.SwapHoriz,
-            tint,
-            stringResource(R.string.change_origin),
-        ) { onIntent(MangaReaderIntent.ChangeSource) }
-        MergedMangaDivider(tint)
-        MergedMangaIconButton(
             Symbols.Refresh,
             tint,
             stringResource(R.string.refresh),
@@ -596,12 +590,6 @@ private fun MangaMenuBottomBar(
                                 ) {
                                     onIntent(MangaReaderIntent.OpenCatalog)
                                 })
-                                if (state.cacheAvailable) add(
-                                    ReaderMenuAction(
-                                        Symbols.CloudDownload,
-                                        stringResource(R.string.offline_cache),
-                                    ) { onIntent(MangaReaderIntent.OpenCacheActions) }
-                                )
                                 add(
                                 ReaderMenuAction(
                                     icon = Symbols.AutoMode,

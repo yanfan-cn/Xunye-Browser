@@ -27,7 +27,6 @@ import io.legado.app.model.analyzeRule.AnalyzeRule
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setChapter
 import io.legado.app.model.analyzeRule.AnalyzeRule.Companion.setCoroutineContext
 import io.legado.app.model.localBook.LocalBook
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.ImageSaveUtils
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isTrue
@@ -255,10 +254,7 @@ class MangaReaderActionRepository(
             )
             result.isTrue() -> {
                 BookHelp.delContent(book, chapter)
-                val chapters = WebBook.getChapterListAwait(source, book, true).getOrThrow()
-                database.bookChapterDao.delByBook(book.bookUrl)
-                database.bookChapterDao.insert(*chapters.toTypedArray())
-                MangaReaderActionPaymentResult.Refreshed
+                    throw NoStackTraceException(application.getString(R.string.legacy_book_source_removed))
             }
             else -> throw NoStackTraceException("pay action returned $result")
         }

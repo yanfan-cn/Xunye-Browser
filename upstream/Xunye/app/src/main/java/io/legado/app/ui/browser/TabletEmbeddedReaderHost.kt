@@ -178,8 +178,6 @@ private fun TabletEmbeddedMangaReader(
         restoreSystemBarsVisible = appUi.appShell.showStatusBar,
         onFinish = { onClose() },
         onOpenBookInfo = { _, _, _ -> },
-        onOpenSourceLogin = {},
-        onOpenSourceEdit = {},
         onOpenWebView = { _, _, _, _, _ -> },
     )
 }

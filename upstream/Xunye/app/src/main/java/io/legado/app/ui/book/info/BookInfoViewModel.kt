@@ -22,11 +22,9 @@ import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.entities.readRecord.ReadRecordTimelineDay
 import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookRepository
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.HighlightTagRuleRepository
 import io.legado.app.data.repository.ReadRecordRepository
 import io.legado.app.data.repository.RemoteBookRepository
-import io.legado.app.data.repository.SearchRepository
 import io.legado.app.domain.gateway.BookKnowledgeGateway
 import io.legado.app.domain.gateway.CoverSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
@@ -42,12 +40,6 @@ import io.legado.app.domain.model.settings.CoverSettings
 import io.legado.app.domain.model.settings.OtherSettings
 import io.legado.app.domain.model.settings.PrivateAccessSettings
 import io.legado.app.domain.model.settings.ThemeSettings
-import io.legado.app.domain.usecase.BookTocUnavailableException
-import io.legado.app.domain.usecase.ChangeBookSourceUseCase
-import io.legado.app.domain.usecase.ChangeSourceMigrationOptions
-import io.legado.app.domain.usecase.ClearBookCacheUseCase
-import io.legado.app.domain.usecase.FindBookshelfConflictUseCase
-import io.legado.app.domain.usecase.ResolveBookshelfConflictUseCase
 import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
@@ -68,10 +60,8 @@ import io.legado.app.lib.webdav.ObjectNotFoundException
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.BookCover
 import io.legado.app.model.ReadBook
-import io.legado.app.model.SourceCallBack
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.localBook.LocalBook
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.ui.main.MainIntent
 import io.legado.app.ui.widget.components.image.cover.buildCoverImageRequest
 import io.legado.app.utils.ArchiveUtils
@@ -111,14 +101,8 @@ class BookInfoViewModel(
     application: Application,
     private val remoteBookRepository: RemoteBookRepository,
     private val readRecordRepository: ReadRecordRepository,
-    private val changeBookSourceUseCase: ChangeBookSourceUseCase,
-    private val clearBookCacheUseCase: ClearBookCacheUseCase,
     private val bookGroupRepository: BookGroupRepository,
     private val bookRepository: BookRepository,
-    private val findBookshelfConflictUseCase: FindBookshelfConflictUseCase,
-    private val resolveBookshelfConflictUseCase: ResolveBookshelfConflictUseCase,
-    private val bookSourceRepository: BookSourceRepository,
-    private val searchRepository: SearchRepository,
     private val highlightTagRuleRepository: HighlightTagRuleRepository,
     private val imageLoader: ImageLoader,
     private val bookKnowledgeGateway: BookKnowledgeGateway,
@@ -364,15 +348,7 @@ class BookInfoViewModel(
                     dbBook
                 }
 
-                else -> {
-                    val searchBook = searchRepository.getSearchBook(bookUrl)?.toBook()
-                    if (searchBook != null) {
-                        inBookshelf = false
-                        searchBook
-                    } else {
-                        fallback ?: throw NoStackTraceException("未找到书籍")
-                    }
-                }
+                else -> fallback ?: throw NoStackTraceException("未找到书籍")
             }
             book to isPrivate
         }.onSuccess { (book, isPrivate) ->
@@ -393,12 +369,7 @@ class BookInfoViewModel(
             if (book.coverUrl.isNullOrBlank() && !coverPath.isNullOrBlank()) {
                 book.coverUrl = coverPath
             }
-            val source = if (book.isLocal) {
-                null
-            } else {
-                bookSourceRepository.getBookSource(book.origin)
-            }
-            upBook(book, source)
+            upBook(book, null)
         }.onError {
             showMessage(it.localizedMessage ?: context.getString(R.string.x_book_detail_book_not_found))
             emitEffect(BookInfoEffect.Finish(afterTransition = true))
@@ -408,17 +379,11 @@ class BookInfoViewModel(
     fun onIntent(intent: BookInfoIntent) {
         when (intent) {
             BookInfoIntent.DismissSheet -> dismissSheet()
-            is BookInfoIntent.UpdateVariable -> updateVariableDraft(intent.value)
-            BookInfoIntent.SaveVariable -> saveVariableDraft()
             BookInfoIntent.DismissDialog -> dismissDialog()
             is BookInfoIntent.MenuAction -> handleMenuAction(intent.action)
             is BookInfoIntent.AuthorClick -> onAuthorClick(intent.longClick)
             is BookInfoIntent.BookNameClick -> onBookNameClick(intent.longClick)
             BookInfoIntent.OriginClick -> onOriginClick()
-            BookInfoIntent.DismissAppLogSheet -> {
-                _screenState.update { it.copy(showAppLogSheet = false) }
-            }
-
             BookInfoIntent.RequestPrivateUnlock -> requestPrivateUnlock()
             BookInfoIntent.ShowPrivatePassword -> {
                 _screenState.update { it.copy(showPrivatePasswordDialog = true) }
@@ -437,14 +402,7 @@ class BookInfoViewModel(
                 ?.let { showDialog(BookInfoDialog.PhotoPreview(it)) }
 
             BookInfoIntent.GroupClick -> setSheet(BookInfoSheet.GroupPicker)
-            BookInfoIntent.ChangeSourceClick -> currentBook?.uiCopy()
-                ?.apply {
-                    // 详情页的 currentBook 多来自书源解析结果，并不带 notShelf 标记，而它才是
-                    // 「未上架」的唯一事实来源。这里按 inBookshelf 如实补位，换源 Sheet 才能
-                    // 知道不需要询问「新增还是替换」。
-                    if (!inBookshelf) addType(BookType.notShelf)
-                }
-                ?.let { setSheet(BookInfoSheet.SourcePicker(it)) }
+            BookInfoIntent.ChangeSourceClick -> showMessage(R.string.legacy_book_source_removed)
             BookInfoIntent.ReadRecordClick -> setSheet(BookInfoSheet.ReadRecord)
             BookInfoIntent.RemarkClick -> showDialog(BookInfoDialog.EditRemark(currentBook?.remark))
             is BookInfoIntent.SaveCover -> {
@@ -468,17 +426,6 @@ class BookInfoViewModel(
             is BookInfoIntent.SelectCover -> {
                 dismissSheet()
                 updateCover(intent.coverUrl)
-            }
-
-            is BookInfoIntent.ReplaceWithSource -> {
-                dismissSheet()
-                changeTo(intent.source, intent.book, intent.toc, intent.options)
-            }
-
-            is BookInfoIntent.AddSourceAsNewBook -> {
-                addToBookshelf(intent.book, intent.toc) {
-                    showMessage(context.getString(R.string.x_book_detail_added_to_bookshelf))
-                }
             }
 
             BookInfoIntent.DismissShelfConflict -> {
@@ -508,29 +455,6 @@ class BookInfoViewModel(
                 )
             }
 
-            is BookInfoIntent.CoexistWithShelfConflict -> resolveShelfConflict(
-                existingBookUrl = intent.existingBookUrl,
-                options = intent.options,
-                coexist = true,
-            )
-
-            is BookInfoIntent.MigrateShelfConflict -> resolveShelfConflict(
-                existingBookUrl = intent.existingBookUrl,
-                options = intent.options,
-                coexist = false,
-            )
-
-            is BookInfoIntent.ReplaceConflictingBook -> {
-                dismissSheet()
-                changeTo(
-                    source = intent.source,
-                    book = intent.book,
-                    toc = intent.toc,
-                    options = intent.options,
-                    replacedBook = intent.oldBook,
-                )
-            }
-
             is BookInfoIntent.SelectWebFile -> handleWebFileSelection(
                 intent.webFile,
                 intent.openAfterImport
@@ -553,7 +477,6 @@ class BookInfoViewModel(
             }
 
             is BookInfoIntent.RelatedBookClick -> onRelatedBookClick(intent.book)
-            is BookInfoIntent.RelatedBooksMore -> onRelatedBooksMore(intent.title, intent.url)
             is BookInfoIntent.CharacterClick -> openCharacterDetail(intent.characterId)
             BookInfoIntent.AddCharacterClick -> openCharacterDetail(null)
             BookInfoIntent.CharacterNetworkClick -> openCharacterNetwork()
@@ -563,12 +486,9 @@ class BookInfoViewModel(
             is BookInfoIntent.SetDefaultBookTreeUri -> viewModelScope.launch {
                 otherSettingsGateway.update { it.copy(defaultBookTreeUri = intent.value) }
             }
-            is BookInfoIntent.IntroButtonClick -> runIntroJs(
-                "info button ${intent.name}",
-                intent.click
-            )
+            is BookInfoIntent.IntroButtonClick -> Unit
 
-            is BookInfoIntent.IntroImageClick -> runIntroJs("info image", intent.click)
+            is BookInfoIntent.IntroImageClick -> Unit
             is BookInfoIntent.IntroImageLongClick -> showDialog(
                 BookInfoDialog.PhotoPreview(intent.source)
             )
@@ -576,11 +496,6 @@ class BookInfoViewModel(
     }
 
     /** 简介交互（按钮/图片）触发的书源 JS 执行，宿主通过 [BookInfoEffect.RunIntroJs] 运行。 */
-    private fun runIntroJs(name: String, click: String) {
-        val source = bookSource ?: return
-        val book = currentBook?.uiCopy() ?: return
-        emitEffect(BookInfoEffect.RunIntroJs(name, click, source, book))
-    }
 
     fun openEdit() {
         currentBook?.let {
@@ -588,39 +503,9 @@ class BookInfoViewModel(
         }
     }
 
-    fun showAppLog() {
-        _screenState.update { it.copy(showAppLogSheet = true) }
-    }
 
-    fun refreshCurrentBook() {
-        currentBook?.let {
-            refreshBook(it)
-        }
-    }
 
-    fun onSourceEdited() {
-        currentBook?.let { book ->
-            bookSource = bookSourceRepository.getBookSourceSync(book.origin)
-            syncUiState()
-            refreshBook(book)
-        }
-    }
 
-    fun onInfoEdited() {
-        currentBook?.bookUrl?.let { bookUrl ->
-            execute {
-                val book = bookRepository.getBook(bookUrl) ?: return@execute null
-                val source = if (book.isLocal) {
-                    null
-                } else {
-                    bookSourceRepository.getBookSource(book.origin)
-                }
-                book to source
-            }.onSuccess {
-                it?.let { (book, source) -> upBook(book, source) }
-            }
-        }
-    }
 
     fun onTocResult(result: Triple<Int, Int, Boolean>?) {
         if (result == null) {
@@ -691,75 +576,10 @@ class BookInfoViewModel(
         syncUiState()
     }
 
-    fun requestSourceVariableSheet() {
-        execute {
-            val source = bookSource ?: throw NoStackTraceException("书源不存在")
-            val comment = source.getDisplayVariableComment(
-                context.getString(R.string.x_book_detail_source_variable_hint)
-            )
-            val variable = source.getVariable()
-            BookInfoSheet.Variable(
-                io.legado.app.ui.widget.components.variable.VariableEditorUiState(
-                title = context.getString(R.string.set_source_variable),
-                key = source.getKey(),
-                    value = variable.orEmpty(),
-                comment = comment,
-                )
-            )
-        }.onSuccess {
-            setSheet(it)
-        }.onError {
-            showMessage(it.localizedMessage ?: context.getString(R.string.x_book_detail_source_not_found))
-        }
-    }
 
-    fun requestBookVariableSheet() {
-        execute {
-            val source = bookSource ?: throw NoStackTraceException("书源不存在")
-            val book = currentBook ?: throw NoStackTraceException("book is null")
-            val variable = book.getCustomVariable()
-            val comment = source.getDisplayVariableComment(
-                context.getString(R.string.x_book_detail_book_variable_hint)
-            )
-            BookInfoSheet.Variable(
-                io.legado.app.ui.widget.components.variable.VariableEditorUiState(
-                title = context.getString(R.string.set_book_variable),
-                key = book.bookUrl,
-                    value = variable.orEmpty(),
-                comment = comment,
-                )
-            )
-        }.onSuccess {
-            setSheet(it)
-        }.onError {
-            showMessage(it.localizedMessage ?: context.getString(R.string.x_book_detail_source_not_found))
-        }
-    }
 
-    fun setVariable(key: String, variable: String?) {
-        when (key) {
-            bookSource?.getKey() -> bookSource?.setVariable(variable)
-            currentBook?.bookUrl -> currentBook?.let {
-                it.putCustomVariable(variable)
-                if (inBookshelf) {
-                    saveBook(it)
-                }
-            }
-        }
-    }
 
-    private fun updateVariableDraft(value: String) {
-        _screenState.update { state ->
-            val sheet = state.sheet as? BookInfoSheet.Variable ?: return@update state
-            state.copy(sheet = sheet.copy(editor = sheet.editor.copy(value = value)))
-        }
-    }
 
-    private fun saveVariableDraft() {
-        val editor = (_screenState.value.sheet as? BookInfoSheet.Variable)?.editor ?: return
-        setVariable(editor.key, editor.value)
-        dismissSheet()
-    }
 
     fun topBook() {
         currentBook?.let { book ->
@@ -813,25 +633,6 @@ class BookInfoViewModel(
         }
     }
 
-    fun clearCache() {
-        currentBook?.let { book ->
-            execute {
-                clearBookCacheUseCase.execute(book.bookUrl)
-                if (ReadBook.book?.bookUrl == book.bookUrl) {
-                    ReadBook.clearTextChapter()
-                }
-            }.onSuccess {
-                showMessage(R.string.clear_cache_success)
-            }.onError {
-                showMessage(
-                    context.getString(
-                        R.string.x_book_detail_clear_cache_error,
-                        it.localizedMessage
-                    )
-                )
-            }
-        }
-    }
 
     private fun saveCoverToGallery(path: String) {
         val book = currentBook
@@ -925,34 +726,13 @@ class BookInfoViewModel(
     fun addToBookshelf(success: (() -> Unit)? = null) {
         val book = currentBook ?: return
         execute {
-            // 书架允许同名同作者在架，入架前必须先查重：命中就交给冲突 Sheet 让用户选共存还是迁移，
-            // 绝不静默插一份，也绝不把已有作品的阅读进度悄悄挪到这本新书上。
-            val conflict = findBookshelfConflictUseCase.execute(book)
-            if (conflict != null) {
-                conflict
-            } else {
-                prepareBookForShelf(book)
-                book.save()
-                SourceCallBack.callBackBook(SourceCallBack.ADD_BOOK_SHELF, bookSource, book)
-                bookRepository.insertChapters(*currentChapterList.toTypedArray())
-                book
-            }
-        }.onSuccess { result ->
-            when (result) {
-                is BookshelfConflict -> {
-                    pendingShelfBook = book
-                    _screenState.update { state ->
-                        state.copy(shelfConflict = result, isResolvingShelfConflict = false)
-                    }
-                }
-
-                else -> {
-                    (result as? Book)?.let { added ->
-                        applyBookOnShelf(added)
-                        success?.invoke()
-                    }
-                }
-            }
+            prepareBookForShelf(book)
+            book.save()
+            bookRepository.insertChapters(*currentChapterList.toTypedArray())
+            book
+        }.onSuccess { added ->
+            applyBookOnShelf(added)
+            success?.invoke()
         }
     }
 
@@ -973,10 +753,7 @@ class BookInfoViewModel(
         }
         currentBook = book
         inBookshelf = true
-        // 入架后按钮语义变了（点击=「书架操作」Sheet），副本要按新状态重算：共存会多一本、迁移会少一本
-        invalidateShelfDuplicates()
         syncUiState()
-        viewModelScope.launch { refreshShelfDuplicates(book) }
     }
 
     /**
@@ -989,28 +766,9 @@ class BookInfoViewModel(
      * 只影响展示，用户在 Sheet 里仍会看到具体是哪几本，所以用宽松「疑似」口径是安全的：
      * 没有「静默把人带去另一本书」这种代价，不需要另立严格口径。
      */
-    private suspend fun refreshShelfDuplicates(book: Book) {
-        val identity = BookMatchKey.of(book.name) to BookMatchKey.of(book.author)
-        // 身份没变就不重查（见 [shelfDuplicateIdentity]）
-        if (identity == shelfDuplicateIdentity) return
-        shelfDuplicateIdentity = identity
-        val copies = findBookshelfConflictUseCase.execute(book)?.candidates.orEmpty()
-        // 期间身份可能已被更可信的一次（爬取后）覆盖，旧结论不能反过来盖掉新的
-        if (shelfDuplicateIdentity == identity) {
-            setShelfDuplicates(copies)
-        }
-    }
 
-    private fun setShelfDuplicates(value: List<ConflictBookSummary>) {
-        if (shelfDuplicates == value) return
-        shelfDuplicates = value
-        syncUiState()
-    }
 
     /** 书架内容被本页动作改动后，之前的统计结论作废。 */
-    private fun invalidateShelfDuplicates() {
-        shelfDuplicateIdentity = null
-    }
 
     /**
      * 共存 / 迁移的落地执行。
@@ -1018,57 +776,6 @@ class BookInfoViewModel(
      * 两条路径都复用 [ResolveBookshelfConflictUseCase]（与搜索页加入书架同一套语义与选项），
      * 完成后只补做详情页特有的宿主同步。目录优先用详情页已经加载好的，避免再发一次请求。
      */
-    private fun resolveShelfConflict(
-        existingBookUrl: String,
-        options: ChangeSourceMigrationOptions,
-        coexist: Boolean,
-    ) {
-        val book = pendingShelfBook ?: return
-        val chapters = currentChapterList.takeIf { it.isNotEmpty() }
-        _screenState.update { it.copy(isResolvingShelfConflict = true) }
-        execute {
-            if (coexist) {
-                resolveBookshelfConflictUseCase.coexist(
-                    existingBookUrl = existingBookUrl,
-                    newBook = book,
-                    options = options,
-                    chapters = chapters,
-                )
-            } else {
-                resolveBookshelfConflictUseCase.migrate(
-                    existingBookUrl = existingBookUrl,
-                    newBook = book,
-                    options = options,
-                    chapters = chapters,
-                )
-            }
-            book
-        }.onSuccess { resolved ->
-            // 迁移后书架上的旧书已被删除，补一次回调让书源收到入架事件。
-            SourceCallBack.callBackBook(SourceCallBack.ADD_BOOK_SHELF, bookSource, resolved)
-            if (chapters != null) {
-                currentChapterList = chapters
-            }
-            pendingShelfBook = null
-            _screenState.update { it.copy(shelfConflict = null, isResolvingShelfConflict = false) }
-            applyBookOnShelf(resolved)
-            showMessage(
-                if (coexist) R.string.bookshelf_conflict_coexist_done
-                else R.string.bookshelf_conflict_migrate_done
-            )
-        }.onError {
-            AppLog.put("处理书架冲突出错", it)
-            pendingShelfBook = null
-            _screenState.update { it.copy(shelfConflict = null, isResolvingShelfConflict = false) }
-            showMessage(
-                if (it is BookTocUnavailableException) {
-                    R.string.bookshelf_conflict_toc_failed
-                } else {
-                    R.string.bookshelf_conflict_resolve_failed
-                }
-            )
-        }
-    }
 
     /**
      * 「另存新书」入架。
@@ -1077,34 +784,10 @@ class BookInfoViewModel(
      * 走这条分支之前已经调用过 `FindBookshelfConflictUseCase`，命中冲突时会改为弹冲突 Sheet
      * （见 [resolveShelfConflict]），不会落到这里。重复检测放在一处，避免同一动作被问两次。
      */
-    fun addToBookshelf(book: Book, toc: List<BookChapter>, success: (() -> Unit)? = null) {
-        execute {
-            book.removeType(BookType.notShelf)
-            if (book.order == 0) {
-                book.order = bookRepository.getMinOrder() - 1
-            }
-            bookRepository.insert(book)
-            bookRepository.insertChapters(*toc.toTypedArray())
-            book
-        }.onSuccess {
-            if (currentBook?.bookUrl == it.bookUrl) {
-                currentBook = it
-                currentChapterList = toc
-                inBookshelf = true
-                syncUiState(isTocLoading = false)
-            }
-            success?.invoke()
-        }.onError {
-            AppLog.put("添加书籍到书架失败", it)
-            showMessage(context.getString(R.string.x_book_detail_add_book_failed))
-        }
-    }
-
     fun delBook(deleteOriginal: Boolean = false, success: (() -> Unit)? = null) {
         val book = currentBook ?: return
         execute {
             inBookshelf = false
-            invalidateShelfDuplicates()
             if (book.isLocal) {
                 LocalBook.deleteBook(book, deleteOriginal)
             }
@@ -1120,11 +803,6 @@ class BookInfoViewModel(
             if (book.isLocal) {
                 book.tocUrl = ""
                 remoteBookRepository.refreshLocalBook(book)
-            } else {
-                val bs = bookSource ?: return@execute
-                if (book.originName != bs.bookSourceName) {
-                    book.originName = bs.bookSourceName
-                }
             }
             book
         }.onError {
@@ -1153,161 +831,34 @@ class BookInfoViewModel(
         if (book.isLocal) {
             LocalBook.upBookInfo(book)
             currentBook = book
-            syncUiState(isTocLoading = showLoading)
-            loadChapter(book, showLoading = showLoading)
-        } else {
-            val source = bookSource ?: run {
+            execute {
+                val chapters = LocalBook.getChapterList(book)
+                bookRepository.replaceChaptersAndUpdateBook(book, chapters)
+                chapters
+            }.onSuccess {
+                currentChapterList = it
+                syncUiState(isTocLoading = false)
+            }.onError {
                 currentChapterList = emptyList()
                 syncUiState(isTocLoading = false)
-                showMessage(R.string.error_no_source)
-                return
             }
-            WebBook.getBookInfo(scope, source, book, canReName = canReName)
-                .onSuccess(IO) { loadedBook ->
-                    val dbBook = bookRepository.getBook(loadedBook.name, loadedBook.author)
-                    if (!inBookshelf && dbBook != null && !dbBook.isNotShelf && dbBook.origin == loadedBook.origin) {
-                        dbBook.updateTo(loadedBook)
-                        inBookshelf = true
-                    }
-                    currentBook = loadedBook
-                    if (inBookshelf) {
-                        loadedBook.save()
-                    }
-                    // 爬取后的身份最可信（canReName 可能改写书名/作者），重算一次
-                    refreshShelfDuplicates(loadedBook)
-                    syncUiState(isTocLoading = showLoading)
-                    refreshMeta(loadedBook)
-                    if (loadedBook.isWebFile) {
-                        loadWebFile(loadedBook)
-                        currentChapterList = emptyList()
-                        syncUiState(isTocLoading = false)
-                    } else {
-                        loadChapter(loadedBook, runPreUpdateJs, showLoading = showLoading)
-                    }
-                    scheduleRelatedBooksLoad(loadedBook, source)
-                }.onError {
-                    AppLog.put("获取书籍信息失败\n${it.localizedMessage}", it)
-                    showMessage(R.string.error_get_book_info)
-                    syncUiState(isTocLoading = false)
-                }
-        }
-    }
-    fun changeTo(
-        source: BookSource,
-        book: Book,
-        toc: List<BookChapter>,
-        options: ChangeSourceMigrationOptions,
-        replacedBook: Book? = null,
-    ) {
-        val shouldPersist = replacedBook != null || inBookshelf
-        changeSourceCoroutine?.cancel()
-        changeSourceCoroutine = execute {
-            val oldBook = replacedBook ?: currentBook ?: return@execute book
-            if (shouldPersist) {
-                changeBookSourceUseCase.changeTo(oldBook, book, toc, options)
-            } else {
-                changeBookSourceUseCase.applyMigration(oldBook, book, toc, options)
-            }
-            book
-        }.onSuccess {
-            bookSource = source
-            currentBook = it
-            if (shouldPersist) {
-                inBookshelf = true
-            }
-            currentChapterList = toc
-            currentRelatedBooks = emptyList()
-            currentCharacters = emptyList()
-            currentGroupNames = null
-            currentHasCustomGroup = false
-            currentKindLabels = emptyList()
-            syncUiState(isTocLoading = false)
-            refreshMeta(it)
-            // 换源会改写书名/作者，旧的副本统计已不对应这本书
-            refreshShelfDuplicates(it)
-            postEvent(EventBus.SOURCE_CHANGED, book.bookUrl)
-        }
-    }
-
-    private fun upBook(book: Book, source: BookSource?) {
-        currentBook = book
-        currentChapterList = emptyList()
-        tocLoadFailed = false
-        currentWebFiles = emptyList()
-        currentRelatedBooks = emptyList()
-        currentCharacters = emptyList()
-        currentKindLabels = emptyList()
-        currentGroupNames = null
-        currentHasCustomGroup = false
-        bookSource = source
-        syncUiState(isTocLoading = false)
-        loadBookCharacters(book.bookUrl)
-        loadBookKnowledge(book.bookUrl)
-        loadBookEvents(book.bookUrl)
-        refreshMeta(book)
-        upCoverByRule(book)
-        // 副本统计与书籍加载无关，异步跑即可；爬取路径会在拿到更可信的身份后再重算一次
-        viewModelScope.launch { refreshShelfDuplicates(book) }
-        if (book.tocUrl.isEmpty() && !book.isLocal) {
-            loadBookInfo(book, runPreUpdateJs = inBookshelf, showLoading = false)
         } else {
-            execute {
-                bookRepository.getChapters(book.bookUrl)
-            }.onSuccess { chapters ->
-                if (chapters.isNotEmpty()) {
-                    currentChapterList = chapters
-                    syncUiState(isTocLoading = false)
-                    source?.let { scheduleRelatedBooksLoad(book, it) }
-                } else {
-                    loadChapter(book, showLoading = false)
+            currentBook = book
+            execute { bookRepository.getChapters(book.bookUrl) }.onSuccess {
+                currentChapterList = it
+                syncUiState(isTocLoading = false)
+                if (it.isEmpty()) {
+                    showMessage(R.string.legacy_book_source_removed)
                 }
             }.onError {
-                loadChapter(book, showLoading = false)
+                currentChapterList = emptyList()
+                syncUiState(isTocLoading = false)
             }
         }
     }
 
-    private fun upCoverByRule(book: Book) {
-        execute {
-            if (book.coverUrl.isNullOrBlank() && book.customCoverUrl.isNullOrBlank()) {
-                val coverUrl = BookCover.searchCover(book)
-                if (!coverUrl.isNullOrBlank()) {
-                    book.customCoverUrl = coverUrl
-                    if (inBookshelf) {
-                        saveBook(book)
-                    }
-                }
-            }
-            book
-        }.onSuccess {
-            if (currentBook?.bookUrl == it.bookUrl) {
-                currentBook = it
-                syncUiState()
-            }
-        }
-    }
 
-    private fun refreshMeta(book: Book) {
-        execute {
-            book.upKind()
-            val userGroupIds = bookGroupRepository.getIdsSum()
-            val groupAnd = userGroupIds and book.group
-            val hasCustomGroup = book.group > 0L && groupAnd != 0L
-            val groupNames = bookGroupRepository.getGroupNames(book.group).joinToString(",")
-            val normalizedGroupNames = groupNames.ifBlank { null }
-            bookRepository.update(book)
-            val finalKinds = book.getDisplayTagList()
-            val enabledRules = highlightTagRuleRepository.getEnabled()
-            val (highlighted, regular) = parseHighlightedTags(finalKinds, enabledRules)
-            HighlightMeta(highlighted, regular, normalizedGroupNames, hasCustomGroup)
-        }.onSuccess {
-            currentHighlightedTags = it.highlighted
-            currentKindLabels = it.regular
-            currentGroupNames = it.groupNames
-            currentHasCustomGroup = it.hasCustomGroup
-            syncUiState()
-        }
-    }
+
 
     private data class HighlightMeta(
         val highlighted: List<HighlightedTag>,
@@ -1316,88 +867,7 @@ class BookInfoViewModel(
         val hasCustomGroup: Boolean,
     )
 
-    private fun loadChapter(
-        book: Book,
-        runPreUpdateJs: Boolean = true,
-        scope: CoroutineScope = viewModelScope,
-        showLoading: Boolean = true,
-    ) {
-        tocLoadFailed = false
-        syncUiState(isTocLoading = showLoading)
-        if (book.isLocal) {
-            execute(scope) {
-                LocalBook.getChapterList(book).also {
-                    bookRepository.update(book)
-                    bookRepository.deleteChaptersByBook(book.bookUrl)
-                    bookRepository.insertChapters(*it.toTypedArray())
-                    ReadBook.onChapterListUpdated(book)
-                }
-            }.onSuccess {
-                currentBook = book
-                currentChapterList = it
-                syncUiState(isTocLoading = false)
-            }.onError {
-                currentChapterList = emptyList()
-                tocLoadFailed = true
-                syncUiState(isTocLoading = false)
-            }
-        } else {
-            val source = bookSource ?: run {
-                currentChapterList = emptyList()
-                syncUiState(isTocLoading = false)
-                showMessage(R.string.error_no_source)
-                return
-            }
-            val oldBook = book.copy()
-            WebBook.getChapterList(scope, source, book, runPreUpdateJs)
-                .onSuccess(IO) { chapters ->
-                    if (inBookshelf) {
-                        bookRepository.replace(oldBook, book)
-                        if (oldBook.bookUrl != book.bookUrl) {
-                            BookHelp.updateCacheFolder(oldBook, book)
-                        }
-                        bookRepository.deleteChaptersByBook(oldBook.bookUrl)
-                        bookRepository.insertChapters(*chapters.toTypedArray())
-                        ReadBook.onChapterListUpdated(book)
-                    }
-                    currentBook = book
-                    currentChapterList = chapters
-                    syncUiState(isTocLoading = false)
-                }.onError {
-                    currentChapterList = emptyList()
-                    tocLoadFailed = true
-                    syncUiState(isTocLoading = false)
-                    AppLog.put("获取目录失败\n${it.localizedMessage}", it)
-                }
-        }
-    }
 
-    private fun loadWebFile(book: Book) {
-        execute {
-            val fileNameNoExtension = if (book.author.isBlank()) book.name else context.getString(
-                R.string.x_book_detail_web_file_name,
-                book.name,
-                book.author
-            )
-            book.downloadUrls.orEmpty().map { url ->
-                val analyzeUrl = AnalyzeUrl(
-                    url,
-                    source = bookSource,
-                    coroutineContext = coroutineContext,
-                )
-                val fileName = UrlUtil.getFileName(analyzeUrl)
-                    ?: "${fileNameNoExtension}.${analyzeUrl.type}"
-                BookInfoWebFile(url = url, name = fileName)
-            }
-        }.onSuccess {
-            currentWebFiles = it
-            syncUiState(isTocLoading = false)
-        }.onError {
-            currentWebFiles = emptyList()
-            showMessage("LoadWebFileError\n${it.localizedMessage}")
-            syncUiState(isTocLoading = false)
-        }
-    }
 
     private fun onReadClick() {
         val book = currentBook ?: return
@@ -1493,7 +963,6 @@ class BookInfoViewModel(
         currentBook?.let { book ->
             LocalConfig.deleteBookOriginal = deleteOriginal
             _screenState.update { it.copy(deleteOriginal = deleteOriginal) }
-            SourceCallBack.callBackBook(SourceCallBack.DEL_BOOK_SHELF, bookSource, book)
             delBook(deleteOriginal) {
                 emitEffect(BookInfoEffect.Finish(resultCode = RESULT_OK))
             }
@@ -1561,21 +1030,12 @@ class BookInfoViewModel(
     private fun handleMenuAction(action: BookInfoMenuAction) {
         val book = currentBook ?: return
         when (action) {
-            BookInfoMenuAction.CustomButton -> emitEffect(
-                BookInfoEffect.RunSourceCallback(
-                    event = SourceCallBack.CLICK_CUSTOM_BUTTON,
-                    source = bookSource,
-                    book = book.uiCopy(),
-                    action = BookInfoCallbackAction.None,
-                )
-            )
             BookInfoMenuAction.Edit -> openEdit()
             BookInfoMenuAction.Share -> {
                 val bookJson = GSON.toJson(book)
                 emitEffect(
                     BookInfoEffect.RunSourceCallback(
-                        event = SourceCallBack.CLICK_SHARE_BOOK,
-                        source = bookSource,
+                        event = "share",
                         book = book.uiCopy(),
                         action = BookInfoCallbackAction.ShareText(
                             chooserTitle = book.name,
@@ -1589,46 +1049,19 @@ class BookInfoViewModel(
                 showMessage(context.getString(R.string.x_book_detail_upload_success))
             }
             BookInfoMenuAction.SyncRemote -> syncFromRemote()
-            BookInfoMenuAction.Refresh -> refreshCurrentBook()
             BookInfoMenuAction.ReadRecord -> setSheet(BookInfoSheet.ReadRecord)
-            BookInfoMenuAction.Login -> bookSource?.let {
-                emitEffect(BookInfoEffect.OpenSourceLogin(it.bookSourceUrl))
-            }
-
             BookInfoMenuAction.Top -> topBook()
-            BookInfoMenuAction.SetSourceVariable -> requestSourceVariableSheet()
-            BookInfoMenuAction.SetBookVariable -> requestBookVariableSheet()
             BookInfoMenuAction.CopyBookUrl -> emitEffect(
                 BookInfoEffect.RunSourceCallback(
-                    event = SourceCallBack.CLICK_COPY_BOOK_URL,
-                    source = bookSource,
+                    event = "copyBookUrl",
                     book = book.uiCopy(),
                     action = BookInfoCallbackAction.CopyText(book.bookUrl),
-                )
-            )
-
-            BookInfoMenuAction.CopyTocUrl -> emitEffect(
-                BookInfoEffect.RunSourceCallback(
-                    event = SourceCallBack.CLICK_COPY_TOC_URL,
-                    source = bookSource,
-                    book = book.uiCopy(),
-                    action = BookInfoCallbackAction.CopyText(book.tocUrl),
                 )
             )
 
             BookInfoMenuAction.ToggleCanUpdate -> toggleCanUpdate()
             BookInfoMenuAction.ToggleSplitLongChapter -> toggleSplitLongChapter()
             BookInfoMenuAction.ToggleDeleteAlert -> toggleDeleteAlert()
-            BookInfoMenuAction.ClearCache -> emitEffect(
-                BookInfoEffect.RunSourceCallback(
-                    event = SourceCallBack.CLICK_CLEAR_CACHE,
-                    source = bookSource,
-                    book = book.uiCopy(),
-                    action = BookInfoCallbackAction.ClearCache,
-                )
-            )
-
-            BookInfoMenuAction.ShowLog -> showAppLog()
             BookInfoMenuAction.TogglePrivate -> toggleBookPrivate()
         }
     }
@@ -1637,8 +1070,7 @@ class BookInfoViewModel(
         val book = currentBook ?: return
         emitEffect(
             BookInfoEffect.RunSourceCallback(
-                event = if (longClick) SourceCallBack.LONG_CLICK_AUTHOR else SourceCallBack.CLICK_AUTHOR,
-                source = bookSource,
+                event = "author",
                 book = book.uiCopy(),
                 action = BookInfoCallbackAction.Search(book.author),
             )
@@ -1649,8 +1081,7 @@ class BookInfoViewModel(
         val book = currentBook ?: return
         emitEffect(
             BookInfoEffect.RunSourceCallback(
-                event = if (longClick) SourceCallBack.LONG_CLICK_BOOK_NAME else SourceCallBack.CLICK_BOOK_NAME,
-                source = bookSource,
+                event = "bookName",
                 book = book.uiCopy(),
                 action = BookInfoCallbackAction.Search(book.name),
             )
@@ -1658,13 +1089,7 @@ class BookInfoViewModel(
     }
 
     private fun onOriginClick() {
-        val book = currentBook ?: return
-        if (book.isLocal) return
-        if (!bookSourceRepository.has(book.origin)) {
-            showMessage(R.string.error_no_source)
-            return
-        }
-        emitEffect(BookInfoEffect.OpenBookSourceEdit(book.origin))
+        showMessage(R.string.legacy_book_source_removed)
     }
 
     fun getArchiveFilesName(archiveFileUri: Uri, onSuccess: (List<String>) -> Unit) {
@@ -1703,38 +1128,7 @@ class BookInfoViewModel(
     }
 
     fun <T> importOrDownloadWebFile(webFile: BookInfoWebFile, success: ((T) -> Unit)? = null) {
-        bookSource ?: return
-        val book = currentBook ?: return
-        execute {
-            setBusy(true)
-            if (webFile.isSupported) {
-                val localBook = LocalBook.importFileOnLine(
-                    webFile.url,
-                    book.getExportFileName(webFile.suffix),
-                    bookSource
-                )
-                changeToLocalBook(localBook)
-            } else {
-                LocalBook.saveBookFile(
-                    webFile.url,
-                    book.getExportFileName(webFile.suffix),
-                    bookSource
-                )
-            }
-        }.onSuccess {
-            @Suppress("UNCHECKED_CAST")
-            success?.invoke(it as T)
-        }.onError {
-            when (it) {
-                is NoBooksDirException -> emitEffect(BookInfoEffect.OpenSelectBooksDir)
-                else -> {
-                    AppLog.put("ImportWebFileError\n${it.localizedMessage}", it)
-                    showMessage("ImportWebFileError\n${it.localizedMessage}")
-                }
-            }
-        }.onFinally {
-            setBusy(false)
-        }
+        showMessage(R.string.legacy_book_source_removed)
     }
 
     private fun changeToLocalBook(localBook: Book): Book {
@@ -1806,6 +1200,55 @@ class BookInfoViewModel(
         _screenState.update { it.copy(isBusy = isBusy) }
     }
 
+    fun onInfoEdited() {
+        currentBook?.bookUrl?.let { bookUrl ->
+            execute { bookRepository.getBook(bookUrl) }.onSuccess { book ->
+                book?.let { upBook(it, null) }
+            }
+        }
+    }
+
+    private fun loadChapter(book: Book) {
+        execute {
+            bookRepository.getChapters(book.bookUrl)
+        }.onSuccess {
+            currentChapterList = it
+            syncUiState(isTocLoading = false)
+        }.onError {
+            currentChapterList = emptyList()
+            syncUiState(isTocLoading = false)
+        }
+    }
+
+    private fun refreshMeta(book: Book) {
+        syncUiState()
+    }
+
+    private fun upBook(book: Book, source: BookSource?) {
+        currentBook = book
+        bookSource = source
+        syncUiState()
+        upCoverByRule(book)
+        loadBookCharacters(book.bookUrl)
+        loadBookKnowledge(book.bookUrl)
+        loadBookEvents(book.bookUrl)
+    }
+
+    /** 保留封面规则自动补封面（不依赖书源）。 */
+    private fun upCoverByRule(book: Book) {
+        if (!book.coverUrl.isNullOrBlank() || !book.customCoverUrl.isNullOrBlank()) return
+        viewModelScope.launch {
+            val coverUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                BookCover.searchCover(book)
+            }
+            if (!coverUrl.isNullOrBlank() && currentBook?.bookUrl == book.bookUrl) {
+                book.customCoverUrl = coverUrl
+                bookRepository.update(book)
+                syncUiState()
+            }
+        }
+    }
+
     private fun syncUiState(isTocLoading: Boolean = _screenState.value.isTocLoading) {
         _screenState.update {
             it.copy(
@@ -1823,9 +1266,8 @@ class BookInfoViewModel(
                 readRecordTimelineDays = currentReadRecordTimelineDays,
                 inBookshelf = inBookshelf,
                 bookSource = bookSource,
-                bookSourceUi = bookSource?.toBookInfoSourceUi(),
+                bookSourceUi = null,
                 isTocLoading = isTocLoading,
-                shelfDuplicates = shelfDuplicates.toImmutableList(),
                 deleteAlertEnabled = LocalConfig.bookInfoDeleteAlert,
                 deleteOriginal = LocalConfig.deleteBookOriginal,
             )
@@ -1844,16 +1286,6 @@ class BookInfoViewModel(
         )
     }
 
-    private fun onRelatedBooksMore(title: String, resolvedUrl: String) {
-        val source = bookSource ?: return
-        emitEffect(
-            BookInfoEffect.NavigateToExploreShow(
-                title = title,
-                sourceUrl = source.bookSourceUrl,
-                exploreUrl = resolvedUrl,
-            )
-        )
-    }
 
     private fun openCharacterDetail(characterId: String?) {
         val bookUrl = currentBook?.bookUrl ?: return
@@ -1987,95 +1419,10 @@ class BookInfoViewModel(
         }
     }
 
-    private fun scheduleRelatedBooksLoad(
-        book: Book,
-        source: BookSource,
-        delayMillis: Long = 350L,
-    ) {
-        relatedBooksLoadJob?.cancel()
-        relatedBooksLoadJob = viewModelScope.launch {
-            delay(delayMillis)
-            if (!isCurrentBookSource(book, source)) return@launch
 
-            val modules = parseRelatedBookModules(source)
-            if (modules.isEmpty()) {
-                currentRelatedBooks = emptyList()
-                syncUiState()
-                return@launch
-            }
 
-            try {
-                val result = withContext(IO) {
-                    loadRelatedBooks(book, source, modules)
-                }
-                if (!isCurrentBookSource(book, source)) return@launch
-                currentRelatedBooks = result
-                syncUiState()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (!isCurrentBookSource(book, source)) return@launch
-                currentRelatedBooks = emptyList()
-                syncUiState()
-            }
-        }
-    }
 
-    private fun isCurrentBookSource(book: Book, source: BookSource): Boolean {
-        return currentBook?.bookUrl == book.bookUrl && bookSource?.bookSourceUrl == source.bookSourceUrl
-    }
 
-    private fun parseRelatedBookModules(source: BookSource): List<RelatedBooksDef> {
-        val modulesJson = source.ruleBookInfo?.relatedBooks
-        if (modulesJson.isNullOrBlank()) {
-            return emptyList()
-        }
-        return try {
-            GSON.fromJsonArray<RelatedBooksDef>(modulesJson)
-                .getOrNull()
-                ?.filter { !it.url.isNullOrBlank() }
-                ?.map { it.copy(url = it.url!!.replace(Regex("\\s"), "")) }
-                ?: emptyList()
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    private suspend fun loadRelatedBooks(
-        book: Book,
-        source: BookSource,
-        modules: List<RelatedBooksDef>,
-    ): List<RelatedBooksUi> {
-        return coroutineScope {
-            modules.map { def ->
-                async {
-                    val url = def.url.orEmpty()
-                    val (resolvedUrl, books) = try {
-                        resolveAndExplore(source, url, book)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        url to emptyList()
-                    }
-                    RelatedBooksUi(
-                        key = def.key ?: def.title.orEmpty(),
-                        title = def.title.orEmpty(),
-                        url = url,
-                        resolvedUrl = resolvedUrl,
-                        books = books.filter { it.bookUrl != book.bookUrl }.toImmutableList(),
-                    )
-                }
-            }.awaitAll().filter { it.books.isNotEmpty() }
-        }
-    }
-
-    private suspend fun resolveAndExplore(
-        source: BookSource,
-        url: String,
-        book: Book,
-    ): Pair<String, List<SearchBook>> {
-        return WebBook.exploreBookWithResolvedUrl(source, url, 1, book)
-    }
 
     private fun showMessage(resId: Int) = showMessage(context.getString(resId))
 
@@ -2114,13 +1461,6 @@ class BookInfoViewModel(
         )
     }
 
-    private fun BookSource.toBookInfoSourceUi(): BookInfoSourceUi {
-        return BookInfoSourceUi(
-            sourceUrl = bookSourceUrl,
-            hasLogin = !loginUrl.isNullOrBlank(),
-            hasCustomButton = customButton,
-        )
-    }
 
     private fun Book.uiCopy(): Book {
         return copy().also { snapshot ->

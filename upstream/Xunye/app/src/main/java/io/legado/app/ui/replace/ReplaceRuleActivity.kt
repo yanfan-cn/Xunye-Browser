@@ -1,4 +1,4 @@
-﻿package io.legado.app.ui.replace
+package io.legado.app.ui.replace
 
 import android.content.Context
 import android.content.Intent

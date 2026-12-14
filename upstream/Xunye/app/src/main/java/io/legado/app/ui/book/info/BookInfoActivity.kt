@@ -27,19 +27,10 @@ class BookInfoActivity : BaseComposeActivity() {
                 if (afterTransition) finishAfterTransition() else finish()
             },
             onOpenSearch = { keyword ->
-                startActivity(MainActivity.createSearchIntent(this, key = keyword))
-            },
-            onOpenBookSourceEdit = { sourceUrl ->
-                startActivity(MainActivity.createBookSourceEditIntent(this, sourceUrl))
-            },
-            onOpenSourceLogin = { sourceUrl ->
-                startActivity(
-                    MainActivity.createSourceLoginIntent(
-                        this,
-                        SourceLoginType.BookSource,
-                        sourceUrl,
-                    )
-                )
+                val url = io.legado.app.browser.engine.BrowserNtpPrefs(this).searchEngine()
+                    .buildSearchUrl(keyword)
+                io.legado.app.browser.engine.BrowserOpenBridge.offer(url)
+                startActivity(MainActivity.createHomeIntent(this))
             },
             onOpenReader = { bookUrl, inBookshelf, chapterChanged ->
                 startActivity(
@@ -69,11 +60,6 @@ class BookInfoActivity : BaseComposeActivity() {
                     putExtra("origin", origin)
                     putExtra("coverPath", coverPath)
                 }
-            },
-            onNavigateToExploreShow = { title, sourceUrl, exploreUrl ->
-                startActivity(
-                    MainActivity.createExploreShowIntent(this, title, sourceUrl, exploreUrl)
-                )
             },
             onOpenCharacterDetail = { bookUrl, characterId ->
                 startActivity(

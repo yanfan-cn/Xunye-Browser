@@ -113,7 +113,6 @@ import io.legado.app.ui.main.bookshelf.BookShelfItem
 import io.legado.app.ui.main.bookshelf.BookshelfRouteScreen
 import io.legado.app.ui.main.bookshelf.BookshelfViewModel
 import io.legado.app.ui.main.bookshelf.displayName
-import io.legado.app.ui.main.explore.ExploreRouteScreen
 import io.legado.app.ui.main.home.BrowserHomeTabScreen
 import io.legado.app.ui.main.my.MyRouteScreen
 import io.legado.app.ui.main.my.TabletMyFloatingPanel
@@ -165,19 +164,13 @@ fun MainScreen(
     onNavigateToBrowserReader: (bookUrl: String) -> Unit,
     onNavigateToBrowserManga: (bookUrl: String) -> Unit = {},
     onNavigateToChat: () -> Unit,
-    onNavigateToSearch: (String?) -> Unit,
-    onNavigateToScopedSearch: (String) -> Unit,
     onNavigateToRemoteImport: () -> Unit,
     onNavigateToLocalImport: (autoPick: String?) -> Unit,
     onNavigateToCache: (Long) -> Unit,
-    onNavigateToBookCacheManage: () -> Unit,
     onOpenBookshelfBook: (BookShelfItem, String?) -> Unit,
     onNavigateToBackupSettings: () -> Unit,
     onNavigateToBookInfo: (name: String, author: String, bookUrl: String, origin: String?, coverPath: String?, sharedCoverKey: String?) -> Unit,
-    onNavigateToExploreShow: (title: String?, sourceUrl: String, exploreUrl: String?) -> Unit,
     onNavigateToSourceLogin: (type: io.legado.app.ui.login.SourceLoginType, sourceUrl: String) -> Unit,
-    onNavigateToBookSourceManage: () -> Unit,
-    onNavigateToBookSourceEdit: (String?) -> Unit,
     onNavigateToRssSourceManage: () -> Unit,
     onNavigateToRssSourceEdit: (String?) -> Unit,
     onNavigateToRssSort: (sourceUrl: String, sortUrl: String?, key: String?) -> Unit,
@@ -498,15 +491,6 @@ fun MainScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        ExtendedFloatingActionButton(
-                            modifier = Modifier.padding(start = 20.dp),
-                            onClick = { onNavigateToSearch(null) },
-                            expanded = expanded,
-                            icon = { AppIcon(Symbols.Search, contentDescription = null) },
-                            text = { AppText(stringResource(R.string.search)) }
-                        )
                     }
                 }
             ) {
@@ -735,7 +719,6 @@ fun MainScreen(
                                         sharedCoverKey
                                     )
                                 },
-                                onNavigateToSearch = { query -> onNavigateToSearch(query) },
                                 onNavigateBackToBrowser = if (isTabletFormFactor) {
                                     {
                                         val index = destinations.indexOfFirst {
@@ -754,17 +737,6 @@ fun MainScreen(
                                 animatedVisibilityScope = animatedVisibilityScope,
                             )
 
-                            MainDestination.Explore -> ExploreRouteScreen(
-                                onOpenExploreShow = onNavigateToExploreShow,
-                                onOpenLogin = { sourceUrl ->
-                                    onNavigateToSourceLogin(
-                                        io.legado.app.ui.login.SourceLoginType.BookSource,
-                                        sourceUrl,
-                                    )
-                                },
-                                onOpenEdit = onNavigateToBookSourceEdit,
-                                onOpenSearch = onNavigateToScopedSearch,
-                            )
                             MainDestination.Rss -> RssRouteScreen(
                                 onOpenSort = { sourceUrl, sortUrl, key ->
                                     onNavigateToRssSort(sourceUrl, sortUrl, key)
@@ -790,13 +762,13 @@ fun MainScreen(
                                     when (event) {
                                         PrefClickEvent.OpenBrowserDownloads -> onNavigateToBrowserDownloads()
                                         PrefClickEvent.OpenBrowserBookmarks -> onNavigateToBrowserBookmarks()
-                                        PrefClickEvent.OpenBookSourceManage -> onNavigateToBookSourceManage()
                                         PrefClickEvent.OpenReadRecord -> onNavigateToReadRecord()
                                         PrefClickEvent.OpenLocalImport -> onNavigateToLocalImport(null)
                                         else -> onIntent(MainUiIntent.HandlePreferenceClick(event))
                                     }
                                 }
                             )
+                            else -> {}
                         }
                         }
                     }
@@ -1077,7 +1049,6 @@ fun MainScreen(
                     when (event) {
                         PrefClickEvent.OpenBrowserDownloads -> onNavigateToBrowserDownloads()
                         PrefClickEvent.OpenBrowserBookmarks -> onNavigateToBrowserBookmarks()
-                        PrefClickEvent.OpenBookSourceManage -> onNavigateToBookSourceManage()
                         PrefClickEvent.OpenReadRecord -> onNavigateToReadRecord()
                         PrefClickEvent.OpenLocalImport -> onNavigateToLocalImport(null)
                         else -> onIntent(MainUiIntent.HandlePreferenceClick(event))

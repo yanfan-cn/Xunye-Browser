@@ -13,12 +13,10 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.repository.BookGroupRepository
 import io.legado.app.data.repository.BookRepository
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.BookshelfRepository
 import io.legado.app.data.repository.UploadRepository
 import io.legado.app.domain.gateway.AppShellSettingsGateway
 import io.legado.app.domain.gateway.BookshelfSettingsGateway
-import io.legado.app.domain.gateway.DownloadCacheSettingsGateway
 import io.legado.app.domain.gateway.PrivateAccessGateway
 import io.legado.app.domain.gateway.PrivateContentGateway
 import io.legado.app.domain.gateway.ThemeSettingsGateway
@@ -26,19 +24,12 @@ import io.legado.app.domain.model.PrivateAccessState
 import io.legado.app.domain.model.PrivateUnlockTarget
 import io.legado.app.domain.model.isPrivateBook
 import io.legado.app.domain.model.settings.PrivateAccessSettings
-import io.legado.app.domain.usecase.AddBookUseCase
-import io.legado.app.domain.usecase.BatchCacheDownloadUseCase
 import io.legado.app.domain.usecase.DeleteBooksUseCase
 import io.legado.app.domain.usecase.ExportBookshelfUseCase
-import io.legado.app.domain.usecase.ImportBookshelfUseCase
-import io.legado.app.domain.usecase.RefreshTocUseCase
 import io.legado.app.domain.usecase.UpdateBooksGroupUseCase
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.coroutine.Coroutine
-import io.legado.app.model.CacheBook
-import io.legado.app.model.SourceCallBack
-import io.legado.app.service.CacheBookService
 import io.legado.app.ui.config.themeConfig.TagColorPair
 import io.legado.app.utils.GSON
 import io.legado.app.utils.eventBus.FlowEventBus
@@ -88,20 +79,14 @@ class BookshelfViewModel(
     application: Application,
     private val bookRepository: BookRepository,
     private val bookGroupRepository: BookGroupRepository,
-    private val bookSourceRepository: BookSourceRepository,
     private val bookshelfRepository: BookshelfRepository,
     private val uploadRepository: UploadRepository,
-    private val batchCacheDownloadUseCase: BatchCacheDownloadUseCase,
     private val updateBooksGroupUseCase: UpdateBooksGroupUseCase,
-    private val refreshTocUseCase: RefreshTocUseCase,
-    private val addBookUseCase: AddBookUseCase,
-    private val importBookshelfUseCase: ImportBookshelfUseCase,
     private val exportBookshelfUseCase: ExportBookshelfUseCase,
     private val deleteBooksUseCase: DeleteBooksUseCase,
     private val bookshelfSettingsGateway: BookshelfSettingsGateway,
     private val appShellSettingsGateway: AppShellSettingsGateway,
     private val themeSettingsGateway: ThemeSettingsGateway,
-    private val downloadCacheSettingsGateway: DownloadCacheSettingsGateway,
     private val privateAccessGateway: PrivateAccessGateway,
     private val privateContentGateway: PrivateContentGateway,
 ) : BaseViewModel(application) {
@@ -146,25 +131,12 @@ class BookshelfViewModel(
         )
 
     // 更新相关
-    private val updateQueueLock = Any()
-    private val waitUpTocBooks = LinkedList<String>()
-    private val onUpTocBooks = ConcurrentHashMap.newKeySet<String>()
     private val updatingBooksFlow = MutableStateFlow<Set<String>>(emptySet())
     private val upBooksCountFlow = MutableStateFlow(0)
-    private var upTocJob: Job? = null
-    private var cacheBookJob: Job? = null
-    private val eventListenerSource = ConcurrentHashMap<BookSource, Boolean>()
 
     private val _scrollTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val scrollTrigger = _scrollTrigger.asSharedFlow()
 
-    private val updateConcurrency: Int
-        get() = downloadCacheSettingsGateway.currentSettings.threadCount
-            .coerceIn(1, AppConst.MAX_THREAD)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val updateDispatcher: CoroutineDispatcher
-        get() = Dispatchers.IO.limitedParallelism(updateConcurrency)
 
     private val _effects = MutableSharedFlow<BookshelfEffect>(extraBufferCapacity = 16)
     val effects = _effects.asSharedFlow()
@@ -756,11 +728,6 @@ class BookshelfViewModel(
             isInitialLoadingFlow.value = false
         }
         viewModelScope.launch {
-            FlowEventBus.with<Unit>(EventBus.UP_ALL_BOOK_TOC).collect {
-                upAllBookToc()
-            }
-        }
-        viewModelScope.launch {
             bookshelfSettings.collect { settings ->
                 if (groupIdFlow.value != settings.saveTabPosition) {
                     groupIdFlow.value = settings.saveTabPosition
@@ -768,7 +735,6 @@ class BookshelfViewModel(
                     clearDragState()
                 }
                 updateBookGroupStyle(settings.bookGroupStyle)
-                postUpBooksCount()
             }
         }
 
@@ -783,13 +749,6 @@ class BookshelfViewModel(
             }
         }
 
-        viewModelScope.launch {
-            isInitialLoadingFlow.filter { !it }.collect {
-                if (bookshelfSettings.value.autoRefreshBook) {
-                    upAllBookToc()
-                }
-            }
-        }
     }
 
     fun onIntent(intent: BookshelfIntent) {
@@ -807,18 +766,12 @@ class BookshelfViewModel(
             is BookshelfIntent.DeleteBooks -> deleteBooks(intent.bookUrls, intent.deleteOriginal)
             is BookshelfIntent.SetInFolderRoot -> setInFolderRoot(intent.value)
             is BookshelfIntent.MoveBooksToGroup -> moveBooksToGroup(intent.bookUrls, intent.groupId)
-            is BookshelfIntent.DownloadBooks -> downloadBooks(intent.bookUrls, intent.allChapters)
-            is BookshelfIntent.RefreshBooks -> refreshBooks(intent.books)
             is BookshelfIntent.StartDragging -> startDraggingBooks(intent.books)
             is BookshelfIntent.MoveDragging -> moveDraggingBook(intent.from, intent.to, intent.books)
             BookshelfIntent.FinishDragging -> finishDraggingBooks()
             BookshelfIntent.ScrollToTop -> gotoTop()
-            BookshelfIntent.RefreshAll -> upAllBookToc()
-            is BookshelfIntent.RefreshToc -> upToc(intent.books)
-            is BookshelfIntent.AddBookByUrl -> addBookByUrl(intent.urls)
             is BookshelfIntent.ExportToUri -> exportToUri(intent.uri, intent.books)
             is BookshelfIntent.UploadBookshelf -> uploadBookshelf(intent.books)
-            is BookshelfIntent.ImportFromUri -> importBookshelf(intent.uri, intent.groupId)
             is BookshelfIntent.UpdateSetting -> viewModelScope.launch {
                 bookshelfSettingsGateway.update(intent.transform)
             }
@@ -1094,34 +1047,7 @@ class BookshelfViewModel(
         }
     }
 
-    fun downloadBooks(bookUrls: Set<String>, downloadAllChapters: Boolean = false) {
-        if (bookUrls.isEmpty()) return
-        execute {
-            batchCacheDownloadUseCase.execute(
-                bookUrls = bookUrls,
-                downloadAllChapters = downloadAllChapters,
-                skipAudioBooks = true
-            )
-        }.onSuccess { count ->
-            if (count > 0) {
-                showMessage(context.getString(R.string.x_settings_added_to_cache_queue, count))
-            } else {
-                showMessage(R.string.no_download)
-            }
-        }.onError {
-            showMessage(
-                context.getString(R.string.x_settings_batch_cache_failed, it.localizedMessage)
-            )
-        }
-    }
 
-    fun refreshBooks(books: List<BookUiItem>) {
-        if (isRefreshingFlow.value) return
-        isRefreshingFlow.value = true
-        val limit = bookshelfSettings.value.bookshelfRefreshingLimit
-        val list = if (limit > 0) books.take(limit) else books
-        enqueueTocUpdate(list.map { it.book }, resetRefreshWhenIdle = true)
-    }
 
     fun startDraggingBooks(books: List<BookUiItem>) {
         draggingBooksFlow.value = books
@@ -1162,202 +1088,22 @@ class BookshelfViewModel(
     fun gotoTop() {
         _scrollTrigger.tryEmit(Unit)
     }
-    fun upAllBookToc() {
-        execute {
-            addToWaitUp(bookRepository.getHasUpdateBooks())
-        }
-    }
 
-    fun upToc(books: List<BookUiItem>) {
-        val limit = bookshelfSettings.value.bookshelfRefreshingLimit
-        val list = if (limit > 0) books.take(limit) else books
-        enqueueTocUpdate(list.map { it.book }, resetRefreshWhenIdle = false)
-    }
 
-    private fun enqueueTocUpdate(
-        books: List<BookShelfItem>,
-        resetRefreshWhenIdle: Boolean
-    ) {
-        execute(context = updateDispatcher) {
-            val bookUrls = books.filter { !it.isLocal && it.canUpdate }.map { it.bookUrl }
-            val fullBooks = bookUrls.mapNotNull { bookRepository.getBook(it) }
-            addToWaitUp(fullBooks)
-        }.onError {
-            if (resetRefreshWhenIdle) {
-                isRefreshingFlow.value = false
-            }
-        }.onFinally {
-            if (resetRefreshWhenIdle) {
-                completeRefreshIfIdle()
-            }
-        }
-    }
 
-    private fun addToWaitUp(books: List<Book>) {
-        synchronized(updateQueueLock) {
-            books.forEach { book ->
-                if (!waitUpTocBooks.contains(book.bookUrl) &&
-                    !onUpTocBooks.contains(book.bookUrl)
-                ) {
-                    waitUpTocBooks.add(book.bookUrl)
-                }
-            }
-            if (upTocJob == null && waitUpTocBooks.isNotEmpty()) {
-                startUpTocJobLocked()
-            }
-        }
-        postUpBooksCount()
-    }
 
-    private fun startUpTocJobLocked() {
-        upTocJob = viewModelScope.launch(updateDispatcher) {
-            var completedWithoutFlowError = true
-            flow {
-                while (true) {
-                    emit(pollWaitUpBookUrl() ?: break)
-                }
-            }.onEachParallel(updateConcurrency) {
-                markBookUpdateStarted(it)
-                try {
-                    postEvent(EventBus.UP_BOOKSHELF, it)
-                    updateToc(it)
-                } finally {
-                    markBookUpdateFinished(it)
-                }
-            }.catch {
-                completedWithoutFlowError = false
-                AppLog.put("更新目录出错\n${it.localizedMessage}", it)
-            }.collect()
 
-            finishUpTocJob(completedWithoutFlowError)
-        }
-        postUpBooksCount()
-    }
 
-    private fun pollWaitUpBookUrl(): String? = synchronized(updateQueueLock) {
-        waitUpTocBooks.poll()
-    }
 
-    private fun markBookUpdateStarted(bookUrl: String) {
-        synchronized(updateQueueLock) {
-            onUpTocBooks.add(bookUrl)
-        }
-        updatingBooksFlow.value = onUpTocBooksSnapshot()
-    }
 
-    private fun markBookUpdateFinished(bookUrl: String) {
-        synchronized(updateQueueLock) {
-            onUpTocBooks.remove(bookUrl)
-        }
-        updatingBooksFlow.value = onUpTocBooksSnapshot()
-        postEvent(EventBus.UP_BOOKSHELF, bookUrl)
-        postUpBooksCount()
-    }
 
-    private fun onUpTocBooksSnapshot(): Set<String> = synchronized(updateQueueLock) {
-        onUpTocBooks.toSet()
-    }
 
-    private fun finishUpTocJob(completedWithoutFlowError: Boolean) {
-        val restarted = synchronized(updateQueueLock) {
-            upTocJob = null
-            if (waitUpTocBooks.isNotEmpty()) {
-                startUpTocJobLocked()
-                true
-            } else {
-                false
-            }
-        }
 
-        if (!restarted) {
-            completeRefreshIfIdle()
-        }
-        if (!restarted && completedWithoutFlowError && cacheBookJob == null && !CacheBookService.isRun) {
-            cacheBook()
-        }
-    }
 
-    private fun completeRefreshIfIdle() {
-        val isIdle = synchronized(updateQueueLock) {
-            upTocJob == null && waitUpTocBooks.isEmpty() && onUpTocBooks.isEmpty()
-        }
-        if (isIdle) {
-            isRefreshingFlow.value = false
-        }
-    }
 
-    private suspend fun updateToc(bookUrl: String) {
-        refreshTocUseCase.execute(bookUrl) { source, book ->
-            addDownload(source, book)
-        }
-    }
 
-    private fun postUpBooksCount() {
-        val count = if (bookshelfSettings.value.showWaitUpCount) {
-            synchronized(updateQueueLock) {
-                waitUpTocBooks.size + onUpTocBooks.size
-            }
-        } else {
-            0
-        }
-        upBooksCountFlow.value = count
-    }
 
-    private fun addDownload(source: BookSource, book: Book) {
-        if (downloadCacheSettingsGateway.currentSettings.preDownloadNum == 0) return
-        val endIndex =
-            min(
-                book.totalChapterNum - 1,
-                book.durChapterIndex + downloadCacheSettingsGateway.currentSettings.preDownloadNum
-            )
-        val cacheBook = CacheBook.getOrCreate(source, book)
-        cacheBook.addDownload(book.durChapterIndex, endIndex)
-    }
 
-    private fun cacheBook() {
-        eventListenerSource.toList().forEach {
-            SourceCallBack.callBackSource(
-                viewModelScope,
-                SourceCallBack.END_SHELF_REFRESH,
-                it.first
-            )
-        }
-        eventListenerSource.clear()
-        if (downloadCacheSettingsGateway.currentSettings.preDownloadNum == 0) return
-        cacheBookJob?.cancel()
-        cacheBookJob = viewModelScope.launch(updateDispatcher) {
-            launch {
-                while (isActive && CacheBook.isRun) {
-                    CacheBook.setWorkingState(isUpdateQueueIdle())
-                    delay(1000)
-                }
-            }
-            CacheBook.startProcessJob(updateDispatcher)
-        }
-    }
-
-    private fun isUpdateQueueIdle(): Boolean = synchronized(updateQueueLock) {
-        waitUpTocBooks.isEmpty() && onUpTocBooks.isEmpty()
-    }
-
-    fun addBookByUrl(bookUrls: String) {
-        loadingTextFlow.value = context.getString(R.string.x_settings_adding)
-        addBookJob = execute {
-            val successCount = addBookUseCase.execute(bookUrls) {
-                loadingTextFlow.value =
-                    context.getString(R.string.x_settings_adding_with_name, it)
-            }
-            if (successCount > 0) {
-                showMessage(R.string.success)
-            } else {
-                showMessage(context.getString(R.string.x_settings_add_url_failed))
-            }
-        }.onError {
-            AppLog.put("添加网址出错\n${it.localizedMessage}", it, true)
-        }.onFinally {
-            loadingTextFlow.value = null
-        }
-    }
 
     fun exportToUri(uri: Uri, items: List<BookUiItem>) {
         execute {
@@ -1412,33 +1158,7 @@ class BookshelfViewModel(
         }
     }
 
-    fun importBookshelf(str: String, groupId: Long) {
-        execute {
-            importBookshelfUseCase.import(str, groupId) {
-                loadingTextFlow.value = it
-            }.getOrThrow()
-        }.onSuccess {
-            showMessage(R.string.success)
-        }.onError {
-            showMessage(it.localizedMessage ?: "ERROR")
-        }.onFinally {
-            loadingTextFlow.value = null
-        }
-    }
 
-    fun importBookshelf(uri: Uri, groupId: Long) {
-        execute {
-            importBookshelfUseCase.import(uri, groupId) {
-                loadingTextFlow.value = it
-            }.getOrThrow()
-        }.onSuccess {
-            showMessage(R.string.success)
-        }.onError {
-            showMessage(it.localizedMessage ?: "ERROR")
-        }.onFinally {
-            loadingTextFlow.value = null
-        }
-    }
 
     private fun BookShelfItem.matchesSearchKey(searchKey: String): Boolean {
         return name.contains(searchKey, true) ||

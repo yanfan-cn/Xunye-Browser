@@ -20,8 +20,6 @@ import io.legado.app.data.repository.AppStartupRepository
 import io.legado.app.data.repository.AppUiConfigurationRepository
 import io.legado.app.data.repository.BackupRestoreRepository
 import io.legado.app.data.repository.BackupSettingsRepository
-import io.legado.app.data.repository.BookCacheCleanupRepository
-import io.legado.app.data.repository.BookCacheManageRepository
 import io.legado.app.data.repository.BookContentProcessRepository
 import io.legado.app.data.repository.BookDomainRepositoryImpl
 import io.legado.app.data.repository.BookExportSettingsRepository
@@ -31,19 +29,13 @@ import io.legado.app.data.repository.BookImportRepository
 import io.legado.app.data.repository.BookKnowledgeRepository
 import io.legado.app.data.repository.BookMarkingRepository
 import io.legado.app.data.repository.BookRepository
-import io.legado.app.data.repository.BookSourceCallbackRepository
-import io.legado.app.data.repository.BookSourceCheckRepository
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.BookmarkRepository
 import io.legado.app.data.repository.BookshelfAutoGroupPromptRepository
 import io.legado.app.data.repository.BookshelfAutoGroupRepository
 import io.legado.app.data.repository.BookshelfRepository
 import io.legado.app.data.repository.BrowserBooksRepository
 import io.legado.app.data.repository.BookshelfSettingsRepository
-import io.legado.app.data.repository.CacheBookDownloadRepository
-import io.legado.app.data.repository.ChangeSourceSettingsRepository
 import io.legado.app.data.repository.ChapterSpeechRepository
-import io.legado.app.data.repository.CheckSourceSettingsRepository
 import io.legado.app.data.repository.CloudTtsEngineRepository
 import io.legado.app.data.repository.CoverAlbumRepository
 import io.legado.app.data.repository.CoverSettingsRepository
@@ -53,8 +45,6 @@ import io.legado.app.data.repository.DictionaryRepositoryImpl
 import io.legado.app.data.repository.DirectLinkSettingsRepository
 import io.legado.app.data.repository.DirectLinkUploadRepository
 import io.legado.app.data.repository.DownloadCacheSettingsRepository
-import io.legado.app.data.repository.ExploreRepository
-import io.legado.app.data.repository.ExploreRepositoryImpl
 import io.legado.app.data.repository.HighlightRuleRepository
 import io.legado.app.data.repository.HighlightTagRuleRepository
 import io.legado.app.data.repository.HomeDashboardRepository
@@ -86,8 +76,6 @@ import io.legado.app.data.repository.RssRepository
 import io.legado.app.data.repository.RssSourceEditRepository
 import io.legado.app.data.repository.RuleSubscriptionRepository
 import io.legado.app.data.repository.SearchContentRepository
-import io.legado.app.data.repository.SearchRepository
-import io.legado.app.data.repository.SearchRepositoryImpl
 import io.legado.app.data.repository.SettingsRepository
 import io.legado.app.data.repository.TagGroupRuleApplier
 import io.legado.app.data.repository.ThemePackageSettingsRepository
@@ -115,22 +103,15 @@ import io.legado.app.domain.gateway.AppStartupGateway
 import io.legado.app.domain.gateway.AppUiConfigurationGateway
 import io.legado.app.domain.gateway.BackupRestoreGateway
 import io.legado.app.domain.gateway.BackupSettingsGateway
-import io.legado.app.domain.gateway.BookCacheCleanupGateway
-import io.legado.app.domain.gateway.BookCacheDownloadGateway
 import io.legado.app.domain.gateway.BookContentProcessGateway
 import io.legado.app.domain.gateway.BookExportSettingsGateway
 import io.legado.app.domain.gateway.BookGroupMutationGateway
 import io.legado.app.domain.gateway.BookKnowledgeGateway
 import io.legado.app.domain.gateway.BookMarkingGateway
-import io.legado.app.domain.gateway.BookSearchGateway
-import io.legado.app.domain.gateway.BookSourceCallbackGateway
-import io.legado.app.domain.gateway.BookSourceCheckGateway
 import io.legado.app.domain.gateway.BookshelfAutoGroupGateway
 import io.legado.app.domain.gateway.BookshelfAutoGroupPromptGateway
 import io.legado.app.domain.gateway.BookshelfSettingsGateway
-import io.legado.app.domain.gateway.ChangeSourceSettingsGateway
 import io.legado.app.domain.gateway.ChapterSpeechGateway
-import io.legado.app.domain.gateway.CheckSourceSettingsGateway
 import io.legado.app.domain.gateway.CloudTtsEngineGateway
 import io.legado.app.domain.gateway.CoverAlbumGateway
 import io.legado.app.domain.gateway.CoverSettingsGateway
@@ -138,7 +119,6 @@ import io.legado.app.domain.gateway.DatabaseMaintenanceGateway
 import io.legado.app.domain.gateway.DictionaryGateway
 import io.legado.app.domain.gateway.DirectLinkSettingsGateway
 import io.legado.app.domain.gateway.DownloadCacheSettingsGateway
-import io.legado.app.domain.gateway.ExploreBooksGateway
 import io.legado.app.domain.gateway.HomeDashboardGateway
 import io.legado.app.domain.gateway.HomepageModulesGateway
 import io.legado.app.domain.gateway.HomepageSettingsGateway
@@ -164,8 +144,6 @@ import io.legado.app.domain.gateway.TranslationCacheGateway
 import io.legado.app.domain.gateway.TranslationSettingsGateway
 import io.legado.app.domain.gateway.WebDavBackupGateway
 import io.legado.app.domain.repository.BookDomainRepository
-import io.legado.app.domain.usecase.AddBookUseCase
-import io.legado.app.domain.usecase.AddToBookshelfUseCase
 import io.legado.app.domain.usecase.AiChatGenerationUseCase
 import io.legado.app.domain.usecase.AiTaskManager
 import io.legado.app.domain.usecase.AiTextFactoryUseCase
@@ -174,41 +152,25 @@ import io.legado.app.domain.usecase.AnalyzeChapterSpeechUseCase
 import io.legado.app.domain.usecase.AppStartupMaintenanceUseCase
 import io.legado.app.domain.usecase.ApplyBookshelfAutoGroupPlanUseCase
 import io.legado.app.domain.usecase.BackupRestoreUseCase
-import io.legado.app.domain.usecase.BatchCacheDownloadUseCase
 import io.legado.app.domain.usecase.BuildSpeechPlanUseCase
-import io.legado.app.domain.usecase.CacheBookChaptersUseCase
-import io.legado.app.domain.usecase.ChangeBookSourceUseCase
-import io.legado.app.domain.usecase.ChangeSourceSearchUseCase
-import io.legado.app.domain.usecase.CheckBookContentQualityUseCase
 import io.legado.app.domain.usecase.CleanSelectedTextUseCase
-import io.legado.app.domain.usecase.ClearBookCacheUseCase
 import io.legado.app.domain.usecase.CoverAlbumUseCase
 import io.legado.app.domain.usecase.DeleteBooksUseCase
-import io.legado.app.domain.usecase.ExploreBooksUseCase
-import io.legado.app.domain.usecase.ExploreKindUiUseCase
 import io.legado.app.domain.usecase.ExportBookshelfUseCase
-import io.legado.app.domain.usecase.FindBookshelfConflictUseCase
 import io.legado.app.domain.usecase.GenerateBookshelfAutoGroupPlanUseCase
 import io.legado.app.domain.usecase.GenerateChapterSummaryUseCase
-import io.legado.app.domain.usecase.GetChapterContentUseCase
 import io.legado.app.domain.usecase.GetReadingProgressUseCase
 import io.legado.app.domain.usecase.HomeDashboardUseCase
 import io.legado.app.domain.usecase.IdentifyBookCharactersUseCase
-import io.legado.app.domain.usecase.ImportBookshelfUseCase
 import io.legado.app.domain.usecase.PrepareChapterSpeechPlanUseCase
 import io.legado.app.domain.usecase.RefineSpeechWithAiUseCase
-import io.legado.app.domain.usecase.RefreshTocUseCase
 import io.legado.app.domain.usecase.RelocateMarkingTargetUseCase
 import io.legado.app.domain.usecase.RemoveBookGroupAssignmentUseCase
 import io.legado.app.domain.usecase.ResolveBookShelfStateUseCase
-import io.legado.app.domain.usecase.ResolveBookshelfConflictUseCase
 import io.legado.app.domain.usecase.ResolveLocalSpeakersUseCase
 import io.legado.app.domain.usecase.SaveBookContentProcessUseCase
 import io.legado.app.domain.usecase.SaveMarkingUseCase
-import io.legado.app.domain.usecase.SaveSearchBooksUseCase
-import io.legado.app.domain.usecase.SearchBooksUseCase
 import io.legado.app.domain.usecase.ShrinkDatabaseUseCase
-import io.legado.app.domain.usecase.StartBookSourceCheckUseCase
 import io.legado.app.domain.usecase.SyncReadAloudVoicesUseCase
 import io.legado.app.domain.usecase.TranslateChapterUseCase
 import io.legado.app.domain.usecase.UpdateBooksGroupUseCase
@@ -237,12 +199,7 @@ import io.legado.app.service.playback.PlaybackCapsuleGatewayAdapter
 import io.legado.app.ui.book.audio.AudioPlayCoordinator
 import io.legado.app.ui.book.audio.AudioPlayViewModel
 import io.legado.app.ui.book.bookmark.AllBookmarkViewModel
-import io.legado.app.ui.book.cache.manage.BookCacheManageViewModel
 import io.legado.app.ui.browser.StorageCacheViewModel
-import io.legado.app.ui.book.changecover.ChangeCoverViewModel
-import io.legado.app.ui.book.changesource.ChangeBookSourceComposeViewModel
-import io.legado.app.ui.book.changesource.ChangeChapterSourceViewModel
-import io.legado.app.ui.book.explore.ExploreShowViewModel
 import io.legado.app.ui.book.group.GroupViewModel
 import io.legado.app.ui.book.import.local.ImportBookViewModel
 import io.legado.app.ui.book.import.remote.RemoteBookViewModel
@@ -268,11 +225,7 @@ import io.legado.app.ui.book.readaloud.casting.BookVoiceCastingViewModel
 import io.legado.app.ui.book.readaloud.cloudtts.CloudTtsViewModel
 import io.legado.app.ui.book.readaloud.player.ReadAloudPlayerCoordinator
 import io.legado.app.ui.book.readaloud.player.ReadAloudPlayerViewModel
-import io.legado.app.ui.book.search.SearchViewModel
 import io.legado.app.ui.book.searchContent.SearchContentViewModel
-import io.legado.app.ui.book.source.debug.BookSourceDebugViewModel
-import io.legado.app.ui.book.source.edit.BookSourceEditViewModel
-import io.legado.app.ui.book.source.manage.BookSourceViewModel
 import io.legado.app.ui.book.toc.TocViewModel
 import io.legado.app.ui.book.toc.rule.TxtTocRuleViewModel
 import io.legado.app.ui.book.toc.rule.preview.TxtTocRulePreviewViewModel
@@ -306,9 +259,6 @@ import io.legado.app.ui.main.bookshelf.BookshelfCoverPreloader
 import io.legado.app.ui.browser.BrowserNtpViewModel
 import io.legado.app.ui.main.bookshelf.BookshelfViewModel
 import io.legado.app.ui.main.bookshelf.autoGroup.AiAutoGroupViewModel
-import io.legado.app.ui.main.explore.ExploreViewModel
-import io.legado.app.ui.main.home.HomeViewModel
-import io.legado.app.ui.main.homepage.HomepageViewModel
 import io.legado.app.ui.main.my.MyViewModel
 import io.legado.app.ui.main.rss.RssViewModel
 import io.legado.app.ui.replace.ReplaceEditRoute
@@ -351,12 +301,10 @@ val appModule = module {
     singleOf(::BookImportRepository)
     singleOf(::BookGroupRepository)
     singleOf(::BookmarkRepository)
-    singleOf(::BookCacheManageRepository)
     singleOf(::TagGroupRuleApplier)
     single<BookGroupMutationGateway> { BookGroupMutationRepository(get(), get()) }
     single<BookshelfAutoGroupGateway> { BookshelfAutoGroupRepository(get()) }
     single<BookshelfAutoGroupPromptGateway> { BookshelfAutoGroupPromptRepository(get()) }
-    singleOf(::BookSourceRepository)
     singleOf(::BookshelfRepository)
     singleOf(::BrowserBooksRepository)
     singleOf(::DictRuleRepository)
@@ -382,10 +330,6 @@ val appModule = module {
         )
     }
     single<OtherSettingsGateway> { OtherSettingsRepository() }
-    single<CheckSourceSettingsGateway> { CheckSourceSettingsRepository() }
-    single { BookSourceCheckRepository(get(), get(), get()) }
-    single<BookSourceCheckGateway> { get<BookSourceCheckRepository>() }
-    singleOf(::StartBookSourceCheckUseCase)
     single<DirectLinkSettingsGateway> { DirectLinkSettingsRepository() }
     single<LocalPasswordGateway> { LocalPasswordRepository() }
     // 私密内容：解锁凭据与书籍标记分开绑定，接口归属保持显式
@@ -396,7 +340,6 @@ val appModule = module {
     single<CoverSettingsGateway> { CoverSettingsRepository() }
     single<BackupSettingsGateway> { BackupSettingsRepository() }
     single<MangaSettingsGateway> { MangaSettingsRepository() }
-    single<ChangeSourceSettingsGateway> { ChangeSourceSettingsRepository() }
     single<ImportBookSettingsGateway> { ImportBookSettingsRepository() }
     single<TranslationSettingsGateway> { TranslationSettingsRepository() }
     single<BookshelfSettingsGateway> { BookshelfSettingsRepository() }
@@ -432,21 +375,14 @@ val appModule = module {
             )
         }
     }
-    singleOf(::ExploreBooksUseCase)
-    singleOf(::ExploreKindUiUseCase)
-    singleOf(::SaveSearchBooksUseCase)
     singleOf(::AppStartupMaintenanceUseCase)
     singleOf(::BackupRestoreUseCase)
-    singleOf(::BatchCacheDownloadUseCase)
     singleOf(::BuildSpeechPlanUseCase)
     singleOf(::AnalyzeChapterSpeechUseCase)
     singleOf(::ResolveLocalSpeakersUseCase)
     singleOf(::PrepareChapterSpeechPlanUseCase)
     singleOf(::RefineSpeechWithAiUseCase)
     singleOf(::SyncReadAloudVoicesUseCase)
-    singleOf(::CacheBookChaptersUseCase)
-    singleOf(::ChangeBookSourceUseCase)
-    singleOf(::ClearBookCacheUseCase)
     singleOf(::CoverAlbumUseCase)
     singleOf(::DeleteBooksUseCase)
     singleOf(::GetReadingProgressUseCase)
@@ -455,12 +391,6 @@ val appModule = module {
     singleOf(::UpdateBooksGroupUseCase)
     singleOf(::UploadReadingProgressUseCase)
     singleOf(::ResolveBookShelfStateUseCase)
-    singleOf(::RefreshTocUseCase)
-    singleOf(::AddBookUseCase)
-    singleOf(::AddToBookshelfUseCase)
-    singleOf(::FindBookshelfConflictUseCase)
-    singleOf(::ResolveBookshelfConflictUseCase)
-    singleOf(::ImportBookshelfUseCase)
     singleOf(::ExportBookshelfUseCase)
     factory { GetReadRecordOverviewUseCase() }
     singleOf(::ShrinkDatabaseUseCase)
@@ -490,12 +420,9 @@ val appModule = module {
     }
     single<AppStartupGateway> { AppStartupRepository(get()) }
     single<BackupRestoreGateway> { BackupRestoreRepository() }
-    single<BookCacheDownloadGateway> { CacheBookDownloadRepository(get()) }
-    single<BookCacheCleanupGateway> { BookCacheCleanupRepository(get()) }
     single<BookExportSettingsGateway> { BookExportSettingsRepository() }
     single<HomepageSettingsGateway> { HomepageSettingsRepository() }
     single<CoverAlbumGateway> { CoverAlbumRepository(get(), get()) }
-    single<BookSourceCallbackGateway> { BookSourceCallbackRepository(get(), get()) }
     single<LocalBookGateway> { LocalBookRepository(get()) }
     single<DatabaseMaintenanceGateway> { DatabaseMaintenanceRepository(get()) }
     single<WebDavBackupGateway> { WebDavBackupRepository() }
@@ -509,24 +436,12 @@ val appModule = module {
     singleOf(::CloudTtsCredentialCipher)
     single<CloudTtsEngineGateway> { CloudTtsEngineRepository(get(), get()) }
     single<ChapterSpeechGateway> { ChapterSpeechRepository(get()) }
-    single { ExploreRepositoryImpl(get()) }
-    single<ExploreRepository> { get<ExploreRepositoryImpl>() }
-    single<ExploreBooksGateway> { get<ExploreRepositoryImpl>() }
     singleOf(::RssRepository)
     singleOf(::RssFavoriteRepository)
     singleOf(::RssArticleRepository)
     singleOf(::RssReadRecordRepository)
     singleOf(::RssSourceEditRepository)
     singleOf(::RuleSubscriptionRepository)
-    single {
-        SearchRepositoryImpl(get())
-    }
-    single<SearchRepository> { get<SearchRepositoryImpl>() }
-    single<BookSearchGateway> { get<SearchRepositoryImpl>() }
-    singleOf(::SearchBooksUseCase)
-    singleOf(::ChangeSourceSearchUseCase)
-    singleOf(::GetChapterContentUseCase)
-    singleOf(::CheckBookContentQualityUseCase)
     singleOf(::AiToolAwareGenerationUseCase)
     singleOf(::AiTaskManager)
     singleOf(::IdentifyBookCharactersUseCase)
@@ -572,9 +487,6 @@ val appModule = module {
     viewModelOf(::TagGroupRuleViewModel)
     viewModelOf(::DictViewModel)
     viewModelOf(::RssSourceViewModel)
-    viewModelOf(::BookSourceViewModel)
-    viewModelOf(::BookSourceEditViewModel)
-    viewModelOf(::BookSourceDebugViewModel)
     viewModelOf(::RssSourceEditViewModel)
     viewModelOf(::RssSourceDebugViewModel)
     viewModelOf(::RssSortViewModel)
@@ -584,14 +496,11 @@ val appModule = module {
     viewModelOf(::RuleSubViewModel)
     viewModelOf(::ReadRecordViewModel)
     viewModelOf(::ReadRecordOverviewViewModel)
-    viewModelOf(::ExploreShowViewModel)
     viewModelOf(::MyViewModel)
     viewModelOf(::BookshelfViewModel)
     viewModelOf(::BrowserNtpViewModel)
     viewModelOf(::AiAutoGroupViewModel)
     viewModelOf(::MainViewModel)
-    viewModelOf(::HomeViewModel)
-    viewModelOf(::HomepageViewModel)
     viewModelOf(::AboutViewModel)
     viewModelOf(::GroupViewModel)
     viewModelOf(::ReplaceRuleViewModel)
@@ -655,7 +564,6 @@ val appModule = module {
     viewModel {
         WebViewModel(
             application = get(),
-            bookSourceRepository = get(),
         )
     }
     viewModel {
@@ -679,10 +587,8 @@ val appModule = module {
         SourceLoginViewModel(
             application = get(),
             bookRepository = get(),
-            bookSourceRepository = get(),
             rssRepository = get(),
             httpTtsRepository = get(),
-            searchRepository = get(),
             downloadCacheSettingsGateway = get(),
         )
     }
@@ -764,7 +670,6 @@ val appModule = module {
             localPreferencesRepository = get(),
             highlightRuleRepository = get(),
             uploadRepository = get(),
-            changeBookSourceUseCase = get(),
             generateChapterSummaryUseCase = get(),
             cleanSelectedTextUseCase = get(),
             aiTextFactoryUseCase = get(),
@@ -779,7 +684,6 @@ val appModule = module {
             syncReadAloudVoicesUseCase = get(),
             readAloudSessionStore = get(),
             replaceRuleRepository = get(),
-            changeSourceSettingsGateway = get(),
             appShellSettingsGateway = get(),
             appUiConfigurationGateway = get(),
             otherSettingsGateway = get(),
@@ -787,37 +691,23 @@ val appModule = module {
             backupSettingsGateway = get(),
             themeSettingsGateway = get(),
             httpTtsRepository = get(),
-            bookSourceRepository = get(),
             bookmarkRepository = get(),
             bookRepository = get(),
             readRecordRepository = get(),
             readerSession = get(),
         )
     }
-    viewModelOf(::ChangeCoverViewModel)
-    viewModelOf(::ChangeBookSourceComposeViewModel)
-    viewModelOf(::ChangeChapterSourceViewModel)
-    viewModelOf(::ExploreViewModel)
     viewModelOf(::RssViewModel)
-    viewModelOf(::SearchViewModel)
-    viewModelOf(::BookCacheManageViewModel)
     viewModelOf(::StorageCacheViewModel)
     viewModel {
         BookshelfManageScreenViewModel(
             application = get(),
             bookRepository = get(),
-            bookSourceRepository = get(),
             bookGroupRepository = get(),
-            searchRepository = get(),
             bookshelfManageScreenConfig = get(),
             bookExportSettingsGateway = get(),
-            batchCacheDownloadUseCase = get(),
-            cacheBookChaptersUseCase = get(),
-            changeBookSourceUseCase = get(),
-            clearBookCacheUseCase = get(),
             deleteBooksUseCase = get(),
             updateBooksGroupUseCase = get(),
-            downloadCacheSettingsGateway = get()
         )
     }
 

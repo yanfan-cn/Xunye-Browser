@@ -19,17 +19,6 @@ class MainNavigatorBackStackTest {
     }
 
     @Test
-    fun `opening search from book source manage keeps manage in back stack`() {
-        val manage = MainRouteBookSourceManage()
-        val search = MainRouteSearch(key = null, scopeRaw = "scope")
-        val backStack = mutableListOf<NavKey>(MainRouteHome, manage)
-
-        MainNavigator.navigateToRoute(backStack, search)
-
-        assertEquals(listOf(MainRouteHome, manage, search), backStack)
-    }
-
-    @Test
     fun `reader and book info routes no longer exist on the nav stack`() {
         // SPEC-190/193: readers and book info are dedicated activities; navigateToRoute
         // must not accept them.

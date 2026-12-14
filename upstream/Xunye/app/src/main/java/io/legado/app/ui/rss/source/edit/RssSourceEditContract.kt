@@ -2,7 +2,7 @@ package io.legado.app.ui.rss.source.edit
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
-import io.legado.app.ui.book.source.edit.BookSourceEditFieldUi
+import io.legado.app.ui.widget.components.sourceEdit.SourceEditFieldUi
 import io.legado.app.ui.widget.components.variable.VariableEditorUiState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -16,7 +16,7 @@ enum class RssSourceEditTab(@StringRes val title: Int) {
 }
 @Stable data class RssSourceEditUiState(
     val loading: Boolean = true, val selectedTab: RssSourceEditTab = RssSourceEditTab.Base,
-    val fields: ImmutableMap<RssSourceEditTab, ImmutableList<BookSourceEditFieldUi>> = persistentMapOf(),
+    val fields: ImmutableMap<RssSourceEditTab, ImmutableList<SourceEditFieldUi>> = persistentMapOf(),
     val enabled: Boolean = true, val singleUrl: Boolean = false, val cookieJar: Boolean = true,
     val preload: Boolean = false, val type: Int = 0, val articleStyle: Int = 0,
     val autoComplete: Boolean = false, val dirty: Boolean = false, val selectedField: String? = null,

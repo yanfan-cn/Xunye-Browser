@@ -66,45 +66,12 @@ internal fun MangaReaderSourceActionsSheet(
         }
         Spacer(Modifier.height(16.dp))
         val actions = buildList {
-            if (state.sourceCustomButtonAvailable) add(
-                MangaMoreAction(
-                    stringResource(R.string.custom_button),
-                    Symbols.Extension,
-                    MangaReaderIntent.SourceCustomButton(false),
-                    MangaReaderIntent.SourceCustomButton(true),
-                )
-            )
             addAll(
                 listOf(
-                    MangaMoreAction(
-                        stringResource(R.string.change_origin),
-                        Symbols.SwapHoriz,
-                        MangaReaderIntent.ChangeSource
-                    ),
                     MangaMoreAction(
                         stringResource(R.string.refresh),
                         Symbols.Refresh,
                         MangaReaderIntent.RefreshChapter
-                    ),
-                    MangaMoreAction(
-                        stringResource(R.string.login),
-                        Symbols.Login,
-                        MangaReaderIntent.OpenSourceLogin
-                    ),
-                    MangaMoreAction(
-                        stringResource(R.string.manga_reader_buy_chapter),
-                        Symbols.ShoppingCart,
-                        MangaReaderIntent.RequestPayCurrentChapter
-                    ),
-                    MangaMoreAction(
-                        stringResource(R.string.edit_source),
-                        Symbols.Edit,
-                        MangaReaderIntent.OpenSourceEdit
-                    ),
-                    MangaMoreAction(
-                        stringResource(R.string.disable_source),
-                        Symbols.MoreVert,
-                        MangaReaderIntent.DisableCurrentSource
                     ),
                 )
             )
@@ -237,69 +204,5 @@ internal fun MangaReaderPageActionsSheet(
                 Spacer(Modifier.height(8.dp))
             }
         }
-    }
-}
-
-@Composable
-internal fun MangaReaderCacheActionsSheet(
-    state: MangaReaderUiState,
-    onIntent: (MangaReaderIntent) -> Unit,
-) {
-    AppModalBottomSheet(
-        show = true,
-        onDismissRequest = { onIntent(MangaReaderIntent.DismissSheet) },
-        contentPaddingEnabled = false,
-    ) {
-        val actions = listOf(
-            MangaMoreAction(
-                stringResource(R.string.manga_reader_cache_current),
-                Symbols.Download,
-                MangaReaderIntent.CacheChapters(MangaCacheSelection.CURRENT),
-            ),
-            MangaMoreAction(
-                stringResource(R.string.manga_reader_cache_following),
-                Symbols.CloudDownload,
-                MangaReaderIntent.CacheChapters(MangaCacheSelection.FOLLOWING),
-            ),
-            MangaMoreAction(
-                stringResource(R.string.manga_reader_cache_all),
-                Symbols.DownloadForOffline,
-                MangaReaderIntent.CacheChapters(MangaCacheSelection.ALL),
-            ),
-        )
-        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-            ReaderBookHeader(
-                state = ReaderBookHeaderState(
-                    bookUrl = state.bookUrl,
-                    sourceUrl = state.sourceUrl.orEmpty(),
-                    sourceName = state.sourceName,
-                    title = state.bookName,
-                    author = state.bookAuthor,
-                    coverUrl = state.coverUrl,
-                    customCoverUrl = state.customCoverUrl,
-                    chapterTitle = state.chapterName,
-                    chapterIndex = state.chapterIndex,
-                    chapterCount = state.chapterCount,
-                ),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            actions.forEach { action ->
-                ReaderMenuActionSquare(
-                    icon = action.icon,
-                    text = action.label,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onIntent(action.intent) },
-                )
-            }
-            Spacer(Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }

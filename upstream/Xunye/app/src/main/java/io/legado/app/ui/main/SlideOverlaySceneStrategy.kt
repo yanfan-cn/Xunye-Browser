@@ -1,4 +1,4 @@
-﻿package io.legado.app.ui.main
+package io.legado.app.ui.main
 
 import android.util.Log
 import androidx.activity.compose.PredictiveBackHandler

@@ -24,7 +24,6 @@ fun WebViewRouteScreen(
     intent: Intent,
     viewModel: WebViewModel,
     onFinish: () -> Unit,
-    onImportBookSource: (String) -> Unit,
     /** SPEC-149: 阅读视图入口——书源验证/深链浏览器内同样可开小说/漫画阅读。 */
     onOpenReader: (bookUrl: String) -> Unit = {},
     onOpenMangaReader: (bookUrl: String) -> Unit = {},
@@ -51,7 +50,6 @@ fun WebViewRouteScreen(
             }
             onFinish()
         },
-        onImportBookSource = onImportBookSource,
         initialHtml = viewModel.html,
         onOpenReader = onOpenReader,
         onOpenMangaReader = onOpenMangaReader,

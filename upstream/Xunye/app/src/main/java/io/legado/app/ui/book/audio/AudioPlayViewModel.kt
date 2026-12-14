@@ -20,12 +20,12 @@ import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadAloudSettingsGateway
 import io.legado.app.domain.gateway.ReadSettingsGateway
 import io.legado.app.help.book.isAudio
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfigStore
 import io.legado.app.help.config.compatDsInt
 import io.legado.app.model.AudioPlay
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.postEvent
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -251,36 +251,15 @@ class AudioPlayViewModel(
     }
 
     private suspend fun loadBookInfo(book: Book): Boolean {
-        val bookSource = AudioPlay.bookSource ?: return true
-        return try {
-            WebBook.getBookInfoAwait(bookSource, book)
-            true
-        } catch (e: Exception) {
-            AppLog.put("详情页出错: ${e.localizedMessage}", e, true)
-            false
-        }
+        if (book.isLocal) return true
+        effect(AudioPlayEffect.ShowToast(application.getString(R.string.legacy_book_source_removed)))
+        return false
     }
 
     private suspend fun loadChapterList(book: Book): Boolean {
-        val bookSource = AudioPlay.bookSource ?: return true
-        return try {
-            val oldBook = book.copy()
-            val cList = WebBook.getChapterListAwait(bookSource, book).getOrThrow()
-            if (oldBook.bookUrl == book.bookUrl) {
-                bookRepository.update(book)
-            } else {
-                bookRepository.replace(oldBook, book)
-            }
-            bookRepository.deleteChaptersByBook(book.bookUrl)
-            bookRepository.insertChapters(*cList.toTypedArray())
-            AudioPlay.chapterSize = cList.size
-            AudioPlay.simulatedChapterSize = book.simulatedTotalChapterNum()
-            AudioPlay.upDurChapter()
-            true
-        } catch (e: Exception) {
-            effect(AudioPlayEffect.ShowToast(application.getString(R.string.error_load_toc)))
-            false
-        }
+        if (book.isLocal) return true
+        effect(AudioPlayEffect.ShowToast(application.getString(R.string.legacy_book_source_removed)))
+        return false
     }
 
     private fun cycleBgMode() {

@@ -10,7 +10,6 @@ import io.legado.app.data.entities.readRecord.ReadRecordTimelineDay
 import io.legado.app.domain.model.BookshelfConflict
 import io.legado.app.domain.model.ConflictBookSummary
 import io.legado.app.domain.model.PrivateAccessState
-import io.legado.app.domain.usecase.ChangeSourceMigrationOptions
 import io.legado.app.ui.widget.components.variable.VariableEditorUiState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -145,7 +144,6 @@ sealed interface BookInfoSheet {
     data object GroupPicker : BookInfoSheet
     /** 已入架书籍的操作面板：其他副本 / 分组 / 删除。 */
     data object ShelfActions : BookInfoSheet
-    data class SourcePicker(val oldBook: Book) : BookInfoSheet
     data object ReadRecord : BookInfoSheet
     data class WebFiles(val openAfterImport: Boolean) : BookInfoSheet
     data class ArchiveEntries(
@@ -153,7 +151,6 @@ sealed interface BookInfoSheet {
         val entries: List<String>,
         val openAfterImport: Boolean,
     ) : BookInfoSheet
-    data class Variable(val editor: VariableEditorUiState) : BookInfoSheet
 }
 
 sealed interface BookInfoDialog {
@@ -184,9 +181,6 @@ data class RelatedBooksUi(
 sealed interface BookInfoIntent {
     data object DismissSheet : BookInfoIntent
     data object DismissDialog : BookInfoIntent
-    data object DismissAppLogSheet : BookInfoIntent
-    data class UpdateVariable(val value: String) : BookInfoIntent
-    data object SaveVariable : BookInfoIntent
     data class MenuAction(val action: BookInfoMenuAction) : BookInfoIntent
     data class AuthorClick(val longClick: Boolean) : BookInfoIntent
     data class BookNameClick(val longClick: Boolean) : BookInfoIntent
@@ -205,17 +199,6 @@ sealed interface BookInfoIntent {
     data class UpdateRemark(val remark: String) : BookInfoIntent
     data class SelectGroup(val groupId: Long) : BookInfoIntent
     data class SelectCover(val coverUrl: String) : BookInfoIntent
-    data class ReplaceWithSource(
-        val source: BookSource,
-        val book: Book,
-        val toc: List<BookChapter>,
-        val options: ChangeSourceMigrationOptions,
-    ) : BookInfoIntent
-    data class AddSourceAsNewBook(
-        val book: Book,
-        val toc: List<BookChapter>,
-    ) : BookInfoIntent
-
     data object DismissShelfConflict : BookInfoIntent
     data class OpenShelfConflictBook(val summary: ConflictBookSummary) : BookInfoIntent
 
@@ -227,24 +210,6 @@ sealed interface BookInfoIntent {
 
     /** 「书架操作」Sheet：删除本书（仍走原有的确认框 / 删除前提醒设置）。 */
     data object ShelfActionsDelete : BookInfoIntent
-    data class CoexistWithShelfConflict(
-        val existingBookUrl: String,
-        val options: ChangeSourceMigrationOptions,
-    ) : BookInfoIntent
-
-    data class MigrateShelfConflict(
-        val existingBookUrl: String,
-        val options: ChangeSourceMigrationOptions,
-    ) : BookInfoIntent
-
-    data class ReplaceConflictingBook(
-        val oldBook: Book,
-        val source: BookSource,
-        val book: Book,
-        val toc: List<BookChapter>,
-        val options: ChangeSourceMigrationOptions,
-    ) : BookInfoIntent
-
     data class SelectWebFile(
         val webFile: BookInfoWebFile,
         val openAfterImport: Boolean,
@@ -259,7 +224,6 @@ sealed interface BookInfoIntent {
     ) : BookInfoIntent
 
     data class RelatedBookClick(val book: SearchBook) : BookInfoIntent
-    data class RelatedBooksMore(val title: String, val url: String) : BookInfoIntent
     data class CharacterClick(val characterId: String) : BookInfoIntent
     data object AddCharacterClick : BookInfoIntent
     data object CharacterNetworkClick : BookInfoIntent
@@ -305,13 +269,10 @@ sealed interface BookInfoEffect {
         val inBookshelf: Boolean,
         val chapterChanged: Boolean,
     ) : BookInfoEffect
-    data class OpenBookSourceEdit(val sourceUrl: String) : BookInfoEffect
-    data class OpenSourceLogin(val sourceUrl: String) : BookInfoEffect
     data object OpenSelectBooksDir : BookInfoEffect
     data class OpenFile(val uri: Uri, val mimeType: String) : BookInfoEffect
     data class RunSourceCallback(
         val event: String,
-        val source: BookSource?,
         val book: Book,
         val action: BookInfoCallbackAction,
     ) : BookInfoEffect
@@ -322,12 +283,6 @@ sealed interface BookInfoEffect {
         val origin: String?,
         val coverPath: String?,
     ) : BookInfoEffect
-    data class NavigateToExploreShow(
-        val title: String?,
-        val sourceUrl: String,
-        val exploreUrl: String?,
-    ) : BookInfoEffect
-
     data class OpenCharacterDetail(
         val bookUrl: String,
         val characterId: String?,
@@ -349,41 +304,25 @@ sealed interface BookInfoEffect {
         val bookUrl: String,
     ) : BookInfoEffect
 
-    /** 简介按钮/图片触发的书源 JS 执行，由宿主（持有 Activity）用 SourceLoginJsExtensions 运行。 */
-    data class RunIntroJs(
-        val name: String,
-        val click: String,
-        val source: BookSource?,
-        val book: Book,
-    ) : BookInfoEffect
 }
 
 sealed interface BookInfoCallbackAction {
     data class Search(val keyword: String) : BookInfoCallbackAction
     data class ShareText(val chooserTitle: String, val text: String) : BookInfoCallbackAction
     data class CopyText(val text: String) : BookInfoCallbackAction
-    data object ClearCache : BookInfoCallbackAction
     data object None : BookInfoCallbackAction
 }
 
 enum class BookInfoMenuAction {
-    CustomButton,
     Edit,
     Share,
     Upload,
     SyncRemote,
-    Refresh,
     ReadRecord,
-    Login,
     Top,
-    SetSourceVariable,
-    SetBookVariable,
     CopyBookUrl,
-    CopyTocUrl,
     ToggleCanUpdate,
     ToggleSplitLongChapter,
     ToggleDeleteAlert,
-    ClearCache,
-    ShowLog,
     TogglePrivate,
 }

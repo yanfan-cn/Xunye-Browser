@@ -368,11 +368,8 @@ dependencies {
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     implementation(libs.protobuf.javalite)
     implementation(libs.glide.glide)
-    implementation(libs.glide.okhttp)
     ksp(libs.glide.ksp)
     implementation(libs.androidsvg)
-    implementation(libs.glide.svg)
-    implementation(libs.glide.recyclerview)
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
     implementation(libs.ktor.server.content.negotiation)
@@ -491,4 +488,3 @@ listOf(
         finalizedBy(renameXunyeApks)
     }
 }
-

@@ -5,10 +5,10 @@ import android.graphics.drawable.Drawable
 import androidx.core.graphics.drawable.toBitmap
 import com.bumptech.glide.Glide
 import io.legado.app.api.ReturnData
+import io.legado.app.R
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookProgress
-import io.legado.app.data.entities.BookSource
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.CacheManager
 import io.legado.app.help.book.BookHelp
@@ -20,7 +20,6 @@ import io.legado.app.model.BookCover
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadBook
 import io.legado.app.model.localBook.LocalBook
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.GSON
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.fromJsonObject
@@ -39,7 +38,6 @@ object BookController {
     private val bookshelfGateway by lazy { GlobalContext.get().get<BookshelfSettingsGateway>() }
 
     private lateinit var book: Book
-    private var bookSource: BookSource? = null
     private var bookUrl: String = ""
     private val defaultCoverCache by lazy { WeakHashMap<Drawable, Bitmap>() }
 
@@ -109,11 +107,10 @@ object BookController {
         if (this.bookUrl != bookUrl) {
             this.book = appDb.bookDao.getBook(bookUrl)
                 ?: return returnData.setErrorMsg("bookUrl不对")
-            this.bookSource = appDb.bookSourceDao.getBookSource(book.origin)
         }
         this.bookUrl = bookUrl
         val bitmap = runBlocking {
-            ImageProvider.cacheImage(book, src, bookSource)
+            ImageProvider.cacheImage(book, src, null)
             ImageProvider.getImage(book, src, width)
         }
         return returnData.setData(bitmap)
@@ -138,18 +135,9 @@ object BookController {
                 appDb.bookDao.update(book)
                 return returnData.setData(toc)
             } else {
-                val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
-                    ?: return returnData.setErrorMsg("未找到对应书源,请换源")
-                val toc = runBlocking {
-                    if (book.tocUrl.isBlank()) {
-                        WebBook.getBookInfoAwait(bookSource, book)
-                    }
-                    WebBook.getChapterListAwait(bookSource, book).getOrThrow()
-                }
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*toc.toTypedArray())
-                appDb.bookDao.update(book)
-                return returnData.setData(toc)
+                    return returnData.setErrorMsg(
+                        appCtx.getString(io.legado.app.R.string.legacy_book_source_removed)
+                    )
             }
         } catch (e: Exception) {
             return returnData.setErrorMsg(e.localizedMessage ?: "refresh toc error")
@@ -208,21 +196,9 @@ object BookController {
             }
             return returnData.setData(content)
         }
-        val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
-            ?: return returnData.setErrorMsg("未找到书源")
-        try {
-            content = runBlocking {
-                WebBook.getContentAwait(bookSource, book, chapter).let {
-                    val contentProcessor = ContentProcessor.get(book.name, book.origin)
-                    contentProcessor.getContent(book, chapter, it, includeTitle = false)
-                        .toString()
-                }
-            }
-            returnData.setData(content)
-        } catch (e: Exception) {
-            returnData.setErrorMsg(e.stackTraceStr)
-        }
-        return returnData
+                return returnData.setErrorMsg(
+                    appCtx.getString(io.legado.app.R.string.legacy_book_source_removed)
+                )
     }
 
     /**

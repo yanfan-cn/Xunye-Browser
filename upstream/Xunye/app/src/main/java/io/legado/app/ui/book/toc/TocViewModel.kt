@@ -15,26 +15,21 @@ import io.legado.app.data.entities.BookMarking
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.data.repository.BookRepository
-import io.legado.app.data.repository.BookSourceRepository
 import io.legado.app.data.repository.BookmarkRepository
 import io.legado.app.data.repository.ReadSettingsRepository
 import io.legado.app.domain.gateway.BookMarkingGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.model.TextProcessAnchor
-import io.legado.app.domain.usecase.CacheBookChaptersUseCase
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.bookmark.BookmarkExporter
-import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
-import io.legado.app.model.cache.CacheBookDownloadState
 import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.localBook.MobiFile
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.ui.widget.components.importComponents.BaseImportUiState
 import io.legado.app.ui.widget.components.list.ListUiState
 import io.legado.app.ui.widget.components.list.SelectableItem
@@ -82,8 +77,8 @@ data class TocItemUi(
     val isPay: Boolean,
     val isDur: Boolean,
     val isSelected: Boolean,
-    val downloadState: DownloadState,
-    val wordCount: String?
+    val wordCount: String?,
+    val downloadState: DownloadState = DownloadState.NONE,
 ) : SelectableItem<Int>
 
 @Immutable
@@ -170,12 +165,11 @@ sealed interface TocEffect {
 data class TocDomainItem(
     val chapter: BookChapter,
     val displayTitle: String,
-    val downloadState: DownloadState
 )
 
 private data class DownloadContext(
-    val downloadState: CacheBookDownloadState?,
-    val cachedChapterIndices: Set<Int>
+    val downloadState: Any? = null,
+    val cachedChapterIndices: Set<Int> = emptySet()
 )
 
 private data class TocUiConfig(
@@ -237,9 +231,7 @@ private data class TitleReplaceState(
 class TocViewModel(
     application: Application,
     savedStateHandle: SavedStateHandle,
-    private val cacheBookChaptersUseCase: CacheBookChaptersUseCase,
     private val bookRepository: BookRepository,
-    private val bookSourceRepository: BookSourceRepository,
     private val bookmarkRepository: BookmarkRepository,
     private val bookMarkingGateway: BookMarkingGateway,
     private val readSettingsRepository: ReadSettingsRepository,
@@ -263,48 +255,6 @@ class TocViewModel(
     val collapsedVolumes = _collapsedVolumes.asStateFlow()
     private val _effects = MutableSharedFlow<TocEffect>(extraBufferCapacity = 16)
     val effects = _effects.asSharedFlow()
-
-    val downloadSummary: StateFlow<String> =
-        CacheBook.downloadSummaryFlow
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5000),
-                ""
-            )
-
-    private val _cachedChapterIndices: StateFlow<Set<Int>> = bookState.filterNotNull()
-        .flatMapLatest { book ->
-            flow {
-                var cached: Set<Int> = bookRepository.getChapters(book.bookUrl)
-                    .filter { chapter ->
-                        chapter.isVolume || withContext(Dispatchers.IO) {
-                            BookHelp.isChapterCacheComplete(book, chapter)
-                        }
-                    }
-                    .mapTo(mutableSetOf()) { it.index }
-                emit(cached)
-                CacheBook.cacheSuccessFlow
-                    .filter { it.bookUrl == book.bookUrl }
-                    .collect { chapter ->
-                        cached = if (chapter.isVolume ||
-                            withContext(Dispatchers.IO) {
-                                BookHelp.isChapterCacheComplete(book, chapter)
-                            }
-                        ) {
-                            cached + chapter.index
-                        } else {
-                            cached - chapter.index
-                        }
-                        emit(cached)
-                    }
-            }
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptySet()
-        )
 
     val bookmarkUiList: StateFlow<List<TocBookmarkItemUi>> =
         combine(
@@ -429,14 +379,6 @@ class TocViewModel(
             initialValue = TocPreferences(useReplace = false, showWordCount = true)
         )
 
-    private val downloadContextFlow = combine(
-        bookState.filterNotNull().map { it.bookUrl }.distinctUntilChanged(),
-        CacheBook.downloadStateFlow,
-        _cachedChapterIndices
-    ) { bookUrl, state, cached ->
-        DownloadContext(state.books[bookUrl], cached)
-    }
-
     private val uiConfigFlow = combine(
         _collapsedVolumes,
         tocPreferences,
@@ -461,10 +403,9 @@ class TocViewModel(
     override val rawDataFlow: Flow<List<TocDomainItem>> = combine(
         bookState.filterNotNull().map { it.bookUrl }.distinctUntilChanged()
             .flatMapLatest { bookRepository.flowChapters(it) },
-        downloadContextFlow,
         uiConfigFlow,
         titleReplaceState
-    ) { originalChapters, downloadCtx, config, titleState ->
+    ) { originalChapters, config, titleState ->
         val book = bookState.value ?: return@combine emptyList()
 
         val processedChapters = if (config.isReverse) {
@@ -497,23 +438,11 @@ class TocViewModel(
                 TocDomainItem(
                     chapter = chapter,
                     displayTitle = titleState.titles[chapter.index] ?: baseTitle,
-                    downloadState = DownloadState.LOCAL
                 )
             }
         }
 
-        val runningIndices = downloadCtx.downloadState?.runningIndices.orEmpty()
-        val errorIndices = downloadCtx.downloadState?.failedIndices.orEmpty()
-        val cachedChapterIndices = downloadCtx.cachedChapterIndices
-
         processedChapters.map { chapter ->
-            val downloadState = when {
-                chapter.index in runningIndices -> DownloadState.DOWNLOADING
-                chapter.index in errorIndices -> DownloadState.ERROR
-                chapter.index in cachedChapterIndices -> DownloadState.SUCCESS
-                else -> DownloadState.NONE
-            }
-
             val baseTitle = chapter.getDisplayTitle(
                 useReplace = false,
                 chineseConverterType = config.chineseConverterType,
@@ -521,7 +450,6 @@ class TocViewModel(
             TocDomainItem(
                 chapter,
                 titleState.titles[chapter.index] ?: baseTitle,
-                downloadState
             )
         }
 
@@ -564,7 +492,7 @@ class TocViewModel(
             searchKey = _searchKey.value,
             isSearch = isSearch,
             isLoading = isUploading,
-            downloadSummary = downloadSummary.value,
+            downloadSummary = "",
             useReplace = tocPreferences.value.useReplace,
             showWordCount = tocPreferences.value.showWordCount,
             titleReplaceProgress = titleReplaceState.value
@@ -590,7 +518,6 @@ class TocViewModel(
             isPay = chapter.isPay,
             isDur = false,
             isSelected = false,
-            downloadState = downloadState,
             wordCount = wordCountText
         )
     }
@@ -669,25 +596,9 @@ class TocViewModel(
                 _effects.tryEmit(TocEffect.ShowMessage(it.localizedMessage ?: "Error"))
             }
         } else {
-            val source = bookSourceRepository.getBookSource(book.origin)
-            source?.let {
-                val oldBook = book.copy()
-                WebBook.getChapterListAwait(it, book, true)
-                    .onSuccess { cList ->
-                        if (oldBook.bookUrl == book.bookUrl) {
-                            bookRepository.update(book)
-                        } else {
-                            bookRepository.replace(oldBook, book)
-                            BookHelp.updateCacheFolder(oldBook, book)
-                        }
-                        bookRepository.deleteChaptersByBook(oldBook.bookUrl)
-                        bookRepository.insertChapters(*cList.toTypedArray())
-                        ReadBook.onChapterListUpdated(book)
-                    }.onFailure {
-                        AppLog.put("LoadTocError:${it.localizedMessage}", it)
-                        _effects.tryEmit(TocEffect.ShowMessage(it.localizedMessage ?: "Error"))
-                    }
-            }
+            _effects.tryEmit(
+                TocEffect.ShowMessage(context.getString(R.string.legacy_book_source_removed))
+            )
         }
     }
 
@@ -849,42 +760,21 @@ class TocViewModel(
     }
 
     fun downloadSelected() {
-        val book = bookState.value ?: return
-        val indices = uiState.value.selectedIds.toList()
-        if (indices.isEmpty()) return
-        execute {
-            cacheBookChaptersUseCase.execute(book.bookUrl, indices)
-        }.onSuccess { count ->
-            showMessage(context.getString(R.string.start_downloading_chapters, count))
-            clearSelection()
-        }
+        _effects.tryEmit(
+            TocEffect.ShowMessage(context.getString(R.string.legacy_book_source_removed))
+        )
     }
 
     fun downloadChapter(index: Int) {
-        val book = bookState.value ?: return
-        execute {
-            cacheBookChaptersUseCase.execute(book.bookUrl, listOf(index))
-        }.onSuccess {
-            showMessage(R.string.start_downloading_chapter)
-        }
+        _effects.tryEmit(
+            TocEffect.ShowMessage(context.getString(R.string.legacy_book_source_removed))
+        )
     }
 
     fun downloadAll() {
-        val book = bookState.value ?: return
-        val targetIndices = uiState.value.items
-            .filter { !it.isVolume && it.downloadState != DownloadState.SUCCESS }
-            .map { it.id }
-
-        if (targetIndices.isEmpty()) {
-            showMessage(R.string.all_chapters_cached)
-            return
-        }
-
-        execute {
-            cacheBookChaptersUseCase.execute(book.bookUrl, targetIndices)
-        }.onSuccess { count ->
-            showMessage(context.getString(R.string.start_downloading_remaining_chapters, count))
-        }
+        _effects.tryEmit(
+            TocEffect.ShowMessage(context.getString(R.string.legacy_book_source_removed))
+        )
     }
 
     private fun showMessage(resId: Int) = showMessage(context.getString(resId))

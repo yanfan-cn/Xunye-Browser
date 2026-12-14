@@ -94,7 +94,6 @@
     <string name="retry">重試</string>
     <string name="web_service">Web 服務</string>
     <string name="web_service_desc">瀏覽器寫源、看書</string>
-    <string name="web_edit_source">web編輯書源</string>
     <string name="offline_cache">離線快取</string>
     <string name="offline_cache_t">離線快取</string>
     <string name="offline_cache_s">快取選擇的章節到本機</string>
@@ -110,8 +109,6 @@
         閱讀3.0下載網址：\nhttps://github.com/gedoor/legado/releases
     </string>
     <string name="version_name">Version %s</string>
-    <string name="pt_background_verification">後臺校驗書源</string>
-    <string name="ps_background_verification">打開後可以在校驗書源時自由操作</string>
     <string name="pt_auto_refresh">自動重新整理</string>
     <string name="ps_auto_refresh">打開軟體時自動更新書籍</string>
     <string name="pt_auto_download">自動下載最新章節</string>
@@ -204,8 +201,6 @@
     <string name="save_tts_timer">儲存定時</string>
     <string name="edit_source">編輯源</string>
     <string name="edit_book_source">編輯書源</string>
-    <string name="disable_book_source">禁用書源</string>
-    <string name="add_book_source">建立書源</string>
     <string name="add_rss_source">建立訂閱源</string>
     <string name="book_file_selector">新增書籍</string>
     <string name="scan_book_source">掃描</string>
@@ -220,7 +215,6 @@
     <string name="flow_sys">跟隨系統</string>
     <string name="add">新增</string>
     <string name="minus">減少</string>
-    <string name="import_book_source">匯入書源</string>
     <string name="import_local">本機匯入</string>
     <string name="import_on_line">網路匯入</string>
     <string name="replace_rule_title">取代淨化</string>
@@ -240,7 +234,6 @@
     <string name="adjust">調節</string>
     <string name="scroll_bar">滾動條</string>
     <string name="clear_all_content">清除快取會刪除所有已儲存章節，是否確認刪除？</string>
-    <string name="book_source_share_url">書源共享</string>
     <string name="replace_rule_summary">取代規則名稱</string>
     <string name="replace_rule_invalid">取代規則為空或者不滿足正規表示式要求</string>
     <string name="select_action">選擇操作</string>
@@ -279,12 +272,10 @@
     <string name="clear_font">預設字體</string>
     <string name="find_on_www">發現</string>
     <string name="find_source_manage">發現管理</string>
-    <string name="find_empty">沒有內容，去書源裡自訂吧！</string>
     <string name="del_all">刪除所有</string>
     <string name="searchHistory">搜尋歷史</string>
     <string name="clear">清除</string>
     <string name="showTitle">正文顯示標題</string>
-    <string name="refresh_default">書源同步</string>
     <string name="no_last_chapter">無最新章節訊息</string>
     <string name="showTimeBattery">顯示時間和電量</string>
     <string name="showLine">顯示分隔線</string>
@@ -351,9 +342,7 @@
     <string name="copy_complete">已複製</string>
     <string name="bookshelf_management">閱讀列表管理</string>
     <string name="clear_bookshelf_s">這將會刪除所有書籍，請謹慎操作。</string>
-    <string name="search_book_source">搜尋書源</string>
     <string name="search_rss_source">搜尋訂閱源</string>
-    <string name="search_book_source_num">搜尋(共%d個書源)</string>
     <string name="chapter_list_size">目錄(%d)</string>
     <string name="text_bold">加粗</string>
     <string name="text_font">字體</string>
@@ -369,21 +358,18 @@
     <string name="padding_left">左邊距</string>
     <string name="padding_right">右邊距</string>
     <string name="padding_format">上: %1$d  下: %2$d  左: %3$d  右: %4$d</string>
-    <string name="check_book_source">校驗書源</string>
     <string name="book_source_check_completed">校驗完成：成功 %1$d，失敗 %2$d</string>
     <string name="book_source_check_cancelled">校驗已停止：成功 %1$d，失敗 %2$d，取消 %3$d</string>
     <string name="book_source_check_waiting">等待校驗</string>
     <string name="book_source_check_running">正在校驗</string>
     <string name="book_source_check_succeeded">校驗成功</string>
     <string name="book_source_check_failed">校驗失敗：%1$s</string>
-    <string name="book_source_check_source_missing">校驗失敗：書源不存在</string>
     <string name="book_source_check_save_failed">校驗失敗：無法儲存結果，%1$s</string>
     <string name="book_source_check_incomplete">校驗失敗：工作未完成</string>
     <string name="book_source_check_item_cancelled">校驗已取消</string>
     <string name="book_source_check_default_keyword">我的</string>
     <string name="book_source_import_success">匯入完成</string>
     <string name="book_source_import_failed">匯入失敗</string>
-    <string name="book_source_invalid_source">不是書源</string>
     <string name="book_source_export_open_failed">無法開啟匯出檔案</string>
     <string name="book_source_export_failed">匯出失敗：%1$s</string>
     <string name="book_source_upload_success">上傳成功：%1$s</string>
@@ -426,7 +412,6 @@
     <string name="book_info_edit">書籍訊息編輯</string>
     <string name="ps_default_read">預設打開閱讀列表</string>
     <string name="pt_default_read">自動跳轉最近閱讀</string>
-    <string name="replace_scope">取代範圍，選填書名或者書源url</string>
     <string name="menu_action_group">分組</string>
     <string name="download_path">內容快取路徑</string>
     <string name="sys_file_picker">系統檔案選擇器</string>
@@ -594,7 +579,6 @@
     <string name="theme_mode_desc">選擇主題模式</string>
     <string name="join_qq_group">加入QQ群</string>
     <string name="bg_image_per">獲取背景圖片需儲存權限</string>
-    <string name="input_book_source_url">輸入書源網址</string>
     <string name="del_file">刪除文件</string>
     <string name="del_file_success">刪除文件成功</string>
     <string name="sure_del_file">確定刪除文件嗎？</string>
@@ -645,7 +629,6 @@
     <string name="select_folder">選擇資料夾</string>
     <string name="select_book">選擇書籍</string>
     <string name="select_file">選擇文件</string>
-    <string name="no_find">沒有發現，可以在書源裡新增。</string>
     <string name="restore_default">復原預設</string>
     <string name="set_download_per">自訂快取路徑需要儲存權限</string>
     <string name="black">黑色</string>
@@ -680,7 +663,6 @@
     <string name="is_enable">啟用</string>
     <string name="enable_js">啟用JS</string>
     <string name="load_with_base_url">載入BaseUrl</string>
-    <string name="all_source">全部書源</string>
     <string name="cannot_empty">輸入不能為空</string>
     <string name="clear_find_cache">清空發現快取</string>
     <string name="edit_find">編輯發現</string>
@@ -759,7 +741,6 @@
     <string name="other_folder">其它目錄</string>
     <string name="text_too_long_qr_error">文字太多，生成二維碼失敗</string>
     <string name="share_rss_source">分享RSS源</string>
-    <string name="share_book_source">分享書源</string>
     <string name="auto_dark_mode">自動切換夜間模式</string>
     <string name="auto_dark_mode_s">夜間模式跟隨系統</string>
     <string name="go_back">上級</string>
@@ -1022,7 +1003,6 @@
     <string name="pref_media_button_per_next_summary">上一段|下一段/上一章|下一章</string>
     <string name="read_aloud_by_page_summary">及時翻頁，翻頁時會停頓一下</string>
     <string name="check_source_show_debug_message">校驗書源顯示詳細資訊</string>
-    <string name="check_source_show_debug_message_summary">書源校驗時顯示網路請求步驟和時間</string>
     <string name="need_login">需登入</string>
     <string name="pref_cronet_summary">使用Cronet網路元件</string>
     <string name="anti_alias">抗鋸齒</string>
@@ -1088,7 +1068,6 @@
     <!-- check source config string -->
     <string name="check_source_config">校驗設定</string>
     <string name="check_source_item">校驗項目</string>
-    <string name="check_source_timeout">單個書源校驗超時(秒)</string>
     <string name="timeout">超時</string>
     <string name="seconds">秒</string>
     <string name="less_than">小於</string>
@@ -1128,7 +1107,6 @@
     <string name="search_via_url">搜索URL</string>
 	<string name="cover_rule_edit">封面规则</string>
     <string name="cover_rule_summary">進入詳情頁時使用封面規則重新獲取封面</string>
-    <string name="scroll_to_dur_source">定位到目前書源</string>
     <string name="sys_tts_config">系統tts設定</string>
     <string name="sys_tts_config_summary">打開系統tts設定介面</string>
     <string name="cannot_timed_non_playback">非播放狀態無法定時</string>
@@ -1206,9 +1184,7 @@
     <string name="return_reading_position">返回原閱讀位置</string>
     <string name="dismiss_reading_anchor">關閉</string>
     <string name="content_quality_detection">內容品質檢測</string>
-    <string name="content_quality_detection_summary">過濾章節內容異常或與目標書籍無關的書源</string>
     <string name="content_quality_chapters">指定檢測章節</string>
-    <string name="content_quality_chapters_summary">例如：1,3,5 或 1-5；若書源章節數不足（少於指定的最大章節號），該書源將被自動排除</string>
     <string name="content_quality_keywords">主角名或關鍵詞</string>
     <string name="content_quality_keywords_summary">多個關鍵詞可用逗號或空格分隔</string>
     <string name="content_quality_skip_chars">跳過章節頭部字數</string>
@@ -1216,7 +1192,6 @@
     <string name="content_quality_pipeline">章節數量 → 內容清洗 → 多關鍵詞匹配 → 自動排除</string>
     <string name="content_quality_start">開始檢測</string>
     <string name="content_quality_progress">已檢測 %1$d/%2$d：%3$s</string>
-    <string name="content_quality_result">已檢測 %1$d 本，排除 %2$d 個書源</string>
     <string name="content_quality_excluded">內容品質檢測已排除</string>
     <string name="content_quality_stage_chapter_count">章節數</string>
     <string name="content_quality_stage_cleaning">清洗</string>
@@ -1236,7 +1211,6 @@
     <string name="change_search_scope">切換搜尋範圍</string>
     <string name="copy_rule">複製規則</string>
     <string name="paste_rule">貼上規則</string>
-    <string name="groups_or_source">多分組/書源</string>
     <string name="replace_state_change">取代(啟用/禁用)</string>
     <string name="show_last_update_time">顯示上次更新時間</string>
     <string name="refresh_list">刷新列表</string>
@@ -1306,7 +1280,6 @@
     <string name="only_latest_backup_s">本地备份仅保留最新备份文件</string>
     <string name="webdav_application_authorization_error">webDav应用验证失败</string>
     <string name="load_word_count">加載字數</string>
-    <string name="replace_exclude_scope">排除范围，选填书名或者书源 URL</string>
     <string name="format_js_rule">格式化规则(formatJs)</string>
     <string name="adjust_pos">调整位置</string>
     <string name="select_section_export">選擇待導出章節</string>
@@ -1335,7 +1308,6 @@
     <string name="sync_book_progress_success">進度同步成功</string>
     <string name="default_home_page">默认主页</string>
     <string name="show_bookshelf_fast_scroller">显示快速滚动条</string>
-    <string name="export_all_use_book_source">导出所有书的书源</string>
     <string name="cloud_progress_exceeds_current">雲端進度超過目前進度，是否同步？</string>
     <string name="test_sync_t">測試 WebDav 配置</string>
     <string name="test_sync_d">測試 WebDav 服務工作狀態</string>
@@ -1503,27 +1475,22 @@
     <string name="homepage_quick_actions">快捷操作</string>
     <string name="homepage_add_module">添加模組</string>
     <string name="homepage_module_list">模組列表</string>
-    <string name="homepage_browse_source_modules">瀏覽書源模組</string>
     <string name="homepage_set_detail">集詳情</string>
     <string name="homepage_module_manage">首頁模組管理</string>
     <string name="homepage_all_groups">全部分組</string>
     <string name="homepage_tab_joined">已加入</string>
-    <string name="homepage_tab_source_modules">書源模組</string>
     <string name="homepage_tab_discover">發現</string>
     <string name="homepage_no_joined_modules">暫無已加入的模組</string>
     <string name="homepage_standard_modules_sortable">標準模組 (可拖拽排序)</string>
     <string name="homepage_infinite_module_bottom">底欄無限模組</string>
     <string name="homepage_in_effect">當前生效</string>
     <string name="homepage_blocked">已被屏蔽</string>
-    <string name="homepage_source_json_empty">該書源的 homepageModules JSON 為空</string>
     <string name="homepage_already_joined">已加入</string>
     <string name="homepage_module_type">模組類型</string>
-    <string name="homepage_source_no_discover">該書源暫無發現項</string>
     <string name="homepage_select_items">選擇項</string>
     <string name="homepage_manual_add">+ 手動添加</string>
     <string name="homepage_n_modules">%1$d 個模組</string>
     <string name="homepage_no_modules">暫無模組</string>
-    <string name="homepage_browse_to_add">瀏覽書源模組添加</string>
     <string name="homepage_standard_module">標準模組</string>
     <string name="homepage_infinite_module_slot">無限模組槽位</string>
     <string name="homepage_new_custom_set">+ 新建自定義集</string>
@@ -1563,8 +1530,6 @@
     <string name="home_webdav_backup_load_error">無法取得備份資訊</string>
     <string name="home_webdav_backup_confirmation">立即將目前資料備份到 WebDAV？</string>
     <string name="home_webdav_restore_confirmation">還原 WebDAV 備份 %1$s？目前資料可能被覆蓋。</string>
-    <string name="homepage_no_source_sets_selected">未選擇任何書源集</string>
-    <string name="homepage_add_module_definition">請在書源中添加首頁模組定義</string>
     <string name="homepage_collapse">收起</string>
     <string name="homepage_show_all">顯示全部</string>
     <string name="homepage_default">預設</string>
@@ -1971,8 +1936,6 @@
     <string name="add_as_new_book">新增為新書</string>
     <string name="bookshelf_book_conflict_title">閱讀列表中已有同名書籍</string>
     <string name="bookshelf_book_conflict_message">偵測到書名和作者相同的書籍。可取代現有書並保留閱讀資料，或仍然新增一本。</string>
-    <string name="existing_book_source">現有書源：%1$s</string>
-    <string name="new_book_source">將加入書源：%1$s</string>
     <string name="latest_chapter_info">最新章節：%1$s</string>
     <string name="quick_add_to_shelf">快速放入閱讀列表</string>
     <string name="book_added_to_shelf">已放入閱讀列表</string>
@@ -1982,7 +1945,6 @@
     <string name="tip_custom_mode">主題引擎依賴 Monet。動態色彩和自訂主題在 Android 12 以下裝置上不生效。</string>
     <string name="restart_required_message">變更此選項需要重新啟動</string>
     <string name="restart_later_message">稍後重新啟動</string>
-    <string name="search_select_group">選擇書源分組</string>
     <string name="day_night_switch">日間/深色模式切換</string>
     <string name="reader_target_dark_mode">深色模式</string>
     <string name="reader_target_light_mode">淺色模式</string>
@@ -2488,7 +2450,6 @@
     <string name="debug_finished">除錯完成</string>
     <string name="save_failed">儲存失敗</string>
     <string name="book_not_found">找不到書籍</string>
-    <string name="source_not_exist">源不存在</string>
     <string name="sync_complete">同步完成</string>
     <string name="clear_cache_error">清除快取出錯</string>
     <string name="upload_success">上傳成功</string>
@@ -2500,7 +2461,6 @@
     <string name="login_error">登入失敗</string>
     <string name="read_aloud_timer_format">朗讀定時：%1$d 分鐘</string>
     <string name="audio_focus_not_acquired">未能取得音訊焦點</string>
-    <string name="source_already_checking">正在校驗書源，請稍候</string>
     <string name="check_timeout">校驗超時</string>
     <string name="js_disabled">JS 已停用</string>
     <string name="website_disabled">網站已停用</string>
@@ -2568,7 +2528,6 @@
     <string name="a11y_read_progress_page">第 %1$d 頁，共 %2$d 頁</string>
     <string name="a11y_read_progress_chapter">第 %1$d 章，共 %2$d 章</string>
     <string name="a11y_server_list">伺服器清單</string>
-    <string name="a11y_pin_source">置頂書源</string>
     <string name="a11y_expanded">已展開</string>
     <string name="a11y_collapsed">已收合</string>
     <string name="a11y_long_press_reorder">長按並拖曳可排序</string>
@@ -3033,4 +2992,5 @@
     <string name="ai_restore_last_chat_summary">關閉時，開啟 AI 助手預設新建對話</string>
     <string name="ai_add_model">新增模型</string>
     <string name="home_landscape_display">首頁橫向顯示</string>
+    <string name="legacy_book_source_removed">本版本已移除書源</string>
 </resources>

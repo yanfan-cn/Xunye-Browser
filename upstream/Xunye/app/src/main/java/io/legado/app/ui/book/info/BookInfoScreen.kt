@@ -102,7 +102,6 @@ import io.legado.app.help.WebCacheManager
 import io.legado.app.help.coil.CoverExtras
 import io.legado.app.help.webView.WebJsExtensions
 import io.legado.app.ui.association.OnLineImportActivity
-import io.legado.app.ui.main.homepage.modules.BannerModule
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.LocalHazeState
 import io.legado.app.ui.theme.LocalLegadoThemeColors
@@ -122,8 +121,6 @@ import io.legado.app.ui.widget.components.button.series.SmallTonalButton
 import io.legado.app.ui.widget.components.card.GlassCard
 import io.legado.app.ui.widget.components.card.HighlightTagRow
 import io.legado.app.ui.widget.components.card.TextCard
-import io.legado.app.ui.widget.components.changeSource.ChangeSourceSheet
-import io.legado.app.ui.widget.components.conflict.BookshelfConflictSheet
 import io.legado.app.ui.widget.components.icon.AppIcon
 import io.legado.app.ui.widget.components.icon.AppIcons
 import io.legado.app.ui.widget.components.image.cover.BookCoverImage
@@ -149,7 +146,6 @@ import io.legado.app.ui.widget.components.topbar.TopBarActionsRow
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
 import io.legado.app.ui.widget.components.topbar.miuixTopBarActionsEndPadding
 import io.legado.app.ui.widget.components.topbar.miuixTopBarSlotPadding
-import io.legado.app.ui.widget.components.variable.VariableEditorSheet
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.openUrl
@@ -373,7 +369,7 @@ private fun BookInfoScreenContent(
                         AppPullToRefresh(
                             modifier = Modifier.fillMaxSize(),
                             isRefreshing = state.isTocLoading,
-                            onRefresh = { onIntent(BookInfoIntent.MenuAction(BookInfoMenuAction.Refresh)) },
+                            onRefresh = {},
                             topPadding = paddingValues.calculateTopPadding(),
                             scrollBehavior = scrollBehavior
                         ) {
@@ -417,7 +413,7 @@ private fun BookInfoScreenContent(
                                     ) {
                                         BookInfoActions(
                                             inBookshelf = state.inBookshelf,
-                                            hasShelfDuplicates = state.shelfDuplicates.isNotEmpty(),
+                                            hasShelfDuplicates = false,
                                             onShelfClick = { onIntent(BookInfoIntent.ShelfClick) },
                                             onTocClick = { onIntent(BookInfoIntent.TocClick) },
                                             onGroupClick = { onIntent(BookInfoIntent.GroupClick) },
@@ -445,23 +441,6 @@ private fun BookInfoScreenContent(
                                                 },
                                                 onEventsClick = {
                                                     onIntent(BookInfoIntent.EventListClick)
-                                                },
-                                            )
-                                        }
-                                        state.relatedBooks.forEach { module ->
-                                            RelatedBooksBanner(
-                                                title = module.title,
-                                                books = module.books,
-                                                onBookClick = { book, _ ->
-                                                    onIntent(BookInfoIntent.RelatedBookClick(book))
-                                                },
-                                                onMoreClick = {
-                                                    onIntent(
-                                                        BookInfoIntent.RelatedBooksMore(
-                                                            module.title,
-                                                            module.resolvedUrl
-                                                        )
-                                                    )
                                                 },
                                             )
                                         }
@@ -530,36 +509,10 @@ private fun BookInfoScreenContent(
         }
         BookInfoSheet.ShelfActions -> ShelfActionsSheet(
             show = currentSheet == BookInfoSheet.ShelfActions,
-            copies = state.shelfDuplicates,
-            onOpenCopy = { onIntent(BookInfoIntent.OpenShelfDuplicate(it)) },
             onGroup = { onIntent(BookInfoIntent.ShelfActionsGroup) },
             onDelete = { onIntent(BookInfoIntent.ShelfActionsDelete) },
             onDismissRequest = { onIntent(BookInfoIntent.DismissSheet) },
         )
-        is BookInfoSheet.SourcePicker -> {
-            ChangeSourceSheet(
-                show = currentSheet is BookInfoSheet.SourcePicker,
-                oldBook = sheet.oldBook,
-                onDismissRequest = { onIntent(BookInfoIntent.DismissSheet) },
-                onReplace = { source, newBook, toc, options ->
-                    onIntent(BookInfoIntent.ReplaceWithSource(source, newBook, toc, options))
-                },
-                onAddAsNew = { newBook, toc ->
-                    onIntent(BookInfoIntent.AddSourceAsNewBook(newBook, toc))
-                },
-                onReplaceConflict = { oldBook, source, newBook, toc, options ->
-                    onIntent(
-                        BookInfoIntent.ReplaceConflictingBook(
-                            oldBook = oldBook,
-                            source = source,
-                            book = newBook,
-                            toc = toc,
-                            options = options,
-                        )
-                    )
-                },
-            )
-        }
         BookInfoSheet.ReadRecord -> BookReadRecordSheet(
             show = currentSheet == BookInfoSheet.ReadRecord,
             totalReadTime = state.readRecordTotalTime,
@@ -588,26 +541,7 @@ private fun BookInfoScreenContent(
                 )
             },
         )
-        is BookInfoSheet.Variable -> VariableEditorSheet(
-            state = sheet.editor.takeIf { currentSheet is BookInfoSheet.Variable },
-            onValueChange = { onIntent(BookInfoIntent.UpdateVariable(it)) },
-            onSave = { onIntent(BookInfoIntent.SaveVariable) },
-            onDismissRequest = { onIntent(BookInfoIntent.DismissSheet) },
-        )
     }
-
-    BookshelfConflictSheet(
-        conflict = state.shelfConflict,
-        isResolving = state.isResolvingShelfConflict,
-        onDismissRequest = { onIntent(BookInfoIntent.DismissShelfConflict) },
-        onOpenExistingBook = { onIntent(BookInfoIntent.OpenShelfConflictBook(it)) },
-        onCoexist = { existingBookUrl, options ->
-            onIntent(BookInfoIntent.CoexistWithShelfConflict(existingBookUrl, options))
-        },
-        onMigrate = { existingBookUrl, options ->
-            onIntent(BookInfoIntent.MigrateShelfConflict(existingBookUrl, options))
-        },
-    )
 
     BookInfoDialogs(state = state, onIntent = onIntent)
 }
@@ -991,22 +925,12 @@ private fun BookInfoOverflowMenu(
 ) {
     val book = state.book
     RoundDropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest) {
-        if (state.bookSourceUi?.hasCustomButton == true) {
-            RoundDropdownMenuItem(
-                text = stringResource(R.string.custom_button),
-                onClick = { onMenuAction(BookInfoMenuAction.CustomButton) }
-            )
-        }
         if (state.inBookshelf) {
             RoundDropdownMenuItem(
                 text = stringResource(R.string.edit),
                 onClick = { onMenuAction(BookInfoMenuAction.Edit) }
             )
         }
-        RoundDropdownMenuItem(
-            text = stringResource(R.string.refresh),
-            onClick = { onMenuAction(BookInfoMenuAction.Refresh) }
-        )
         RoundDropdownMenuItem(
             text = stringResource(R.string.read_record),
             onClick = { onMenuAction(BookInfoMenuAction.ReadRecord) }
@@ -1021,28 +945,10 @@ private fun BookInfoOverflowMenu(
                 onClick = { onMenuAction(BookInfoMenuAction.Upload) }
             )
         }
-        if (state.bookSourceUi?.hasLogin == true) {
-            RoundDropdownMenuItem(
-                text = stringResource(R.string.login),
-                onClick = { onMenuAction(BookInfoMenuAction.Login) }
-            )
-        }
         if (state.bookSourceUi != null) {
-            RoundDropdownMenuItem(
-                text = stringResource(R.string.set_source_variable),
-                onClick = { onMenuAction(BookInfoMenuAction.SetSourceVariable) }
-            )
-            RoundDropdownMenuItem(
-                text = stringResource(R.string.set_book_variable),
-                onClick = { onMenuAction(BookInfoMenuAction.SetBookVariable) }
-            )
             RoundDropdownMenuItem(
                 text = stringResource(R.string.copy_book_url),
                 onClick = { onMenuAction(BookInfoMenuAction.CopyBookUrl) }
-            )
-            RoundDropdownMenuItem(
-                text = stringResource(R.string.copy_toc_url),
-                onClick = { onMenuAction(BookInfoMenuAction.CopyTocUrl) }
             )
         }
         RoundDropdownMenuItem(
@@ -1067,14 +973,6 @@ private fun BookInfoOverflowMenu(
             text = stringResource(R.string.delete_alert),
             onClick = { onMenuAction(BookInfoMenuAction.ToggleDeleteAlert) },
             isSelected = state.deleteAlertEnabled
-        )
-        RoundDropdownMenuItem(
-            text = stringResource(R.string.clear_cache),
-            onClick = { onMenuAction(BookInfoMenuAction.ClearCache) }
-        )
-        RoundDropdownMenuItem(
-            text = stringResource(R.string.log),
-            onClick = { onMenuAction(BookInfoMenuAction.ShowLog) }
         )
         RoundDropdownMenuItem(
             text = stringResource(
@@ -1983,51 +1881,8 @@ private fun BookInfoDialogs(
         }
     )
 
-    AppLogSheet(show = state.showAppLogSheet, onDismissRequest = { onIntent(BookInfoIntent.DismissAppLogSheet) })
 }
 
-@Composable
-private fun RelatedBooksBanner(
-    title: String,
-    books: ImmutableList<SearchBook>,
-    onBookClick: (SearchBook, String?) -> Unit,
-    onMoreClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 16.dp)
-    ) {
-        if (title.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppText(
-                    text = title,
-                    style = LegadoTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                SmallTonalButton(
-                    onClick = onMoreClick,
-                    icon = Symbols.ArrowForward,
-                    contentDescription = stringResource(R.string.a11y_related_books_more, title),
-                )
-            }
-        }
-        BannerModule(
-            books = books.map { io.legado.app.ui.main.homepage.HomepageBookItemUi(book = it) }
-                .toImmutableList(),
-            onClick = onBookClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-        )
-    }
-}
 
 @Composable
 private fun BookInfoCharacters(

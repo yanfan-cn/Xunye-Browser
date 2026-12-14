@@ -58,18 +58,12 @@ sealed interface BookshelfIntent {
     data class DeleteBooks(val bookUrls: Set<String>, val deleteOriginal: Boolean) : BookshelfIntent
     data class SetInFolderRoot(val value: Boolean) : BookshelfIntent
     data class MoveBooksToGroup(val bookUrls: Set<String>, val groupId: Long) : BookshelfIntent
-    data class DownloadBooks(val bookUrls: Set<String>, val allChapters: Boolean = false) : BookshelfIntent
-    data class RefreshBooks(val books: List<BookUiItem>) : BookshelfIntent
     data class StartDragging(val books: List<BookUiItem>) : BookshelfIntent
     data class MoveDragging(val from: Int, val to: Int, val books: List<BookUiItem>) : BookshelfIntent
     data object FinishDragging : BookshelfIntent
     data object ScrollToTop : BookshelfIntent
-    data object RefreshAll : BookshelfIntent
-    data class RefreshToc(val books: List<BookUiItem>) : BookshelfIntent
-    data class AddBookByUrl(val urls: String) : BookshelfIntent
     data class ExportToUri(val uri: Uri, val books: List<BookUiItem>) : BookshelfIntent
     data class UploadBookshelf(val books: List<BookUiItem>) : BookshelfIntent
-    data class ImportFromUri(val uri: Uri, val groupId: Long) : BookshelfIntent
     data class UpdateSetting(
         val transform: (BookshelfSettings) -> BookshelfSettings,
     ) : BookshelfIntent

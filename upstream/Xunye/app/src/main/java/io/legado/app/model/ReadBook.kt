@@ -54,9 +54,7 @@ import io.legado.app.model.translation.translationDisplayContent
 import io.legado.app.model.translation.TranslationChapterState
 import io.legado.app.model.translation.TranslationChapterStatus
 import io.legado.app.model.translation.TranslationManager
-import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.BaseReadAloudService
-import io.legado.app.service.CacheBookService
 import io.legado.app.ui.book.read.ConfigUpdateAction
 import io.legado.app.ui.book.read.ReadConfigUpdateBus
 import io.legado.app.ui.book.read.pageestimate.ChapterContentHasher
@@ -1551,19 +1549,41 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         val book = book ?: return removeLoading(chapter.index)
         val bookSource = bookSource
         if (bookSource != null) {
-            val started =
-                CacheBook.getOrCreate(bookSource, book).download(
-                    scope = scope,
-                    chapter = chapter,
-                    semaphore = semaphore,
+            if (book.isLocal) {
+                scope.launch {
+                    val content = runCatching { LocalBook.getContent(book, chapter) }.getOrNull()
+                    if (content.isNullOrBlank()) {
+                        contentLoadFinish(
+                            book,
+                            chapter,
+                            "加载正文失败\n无内容",
+                            resetPageOffset = resetPageOffset,
+                            preserveReadAloudPosition = preserveReadAloudPosition,
+                            success = success
+                        )
+                    } else {
+                        contentLoadFinish(
+                            book,
+                            chapter,
+                            content,
+                            resetPageOffset = resetPageOffset,
+                            preserveReadAloudPosition = preserveReadAloudPosition,
+                            success = success
+                        )
+                    }
+                }
+            } else {
+                contentLoadFinish(
+                    book,
+                    chapter,
+                "加载正文失败\n" + appCtx.getString(R.string.legacy_book_source_removed),
                     resetPageOffset = resetPageOffset,
                     preserveReadAloudPosition = preserveReadAloudPosition,
+                    success = success
                 )
-            if (!started) {
-                removeLoading(chapter.index)
             }
         } else {
-            val msg = if (book.isLocal) "无内容" else "没有书源"
+            val msg = if (book.isLocal) "无内容" else appCtx.getString(R.string.legacy_book_source_removed)
             contentLoadFinish(
                 book,
                 chapter,
@@ -1588,13 +1608,10 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
             }
             return "加载正文失败\n无内容"
         }
-        val bookSource = bookSource
-        if (bookSource != null) {
-            return CacheBook.getOrCreate(bookSource, book).downloadAwait(chapter)
-        } else {
-            val msg = if (book.isLocal) "无内容" else "没有书源"
-            return "加载正文失败\n$msg"
+        if (book.isLocal) {
+            return LocalBook.getContent(book, chapter) ?: "加载正文失败\n无内容"
         }
+        return "加载正文失败\n" + appCtx.getString(R.string.legacy_book_source_removed)
     }
 
     /**
@@ -1792,24 +1809,7 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
 
     @Synchronized
     fun upToc() {
-        val bookSource = bookSource ?: return
-        val book = book ?: return
-        if (!book.canUpdate) return
-        if (System.currentTimeMillis() - book.lastCheckTime < 600000) return
-        book.lastCheckTime = System.currentTimeMillis()
-        WebBook.getChapterList(this, bookSource, book).onSuccess(IO) { cList ->
-            if (book.bookUrl == ReadBook.book?.bookUrl
-                && cList.size > chapterSize
-            ) {
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*cList.toTypedArray())
-                saveRead()
-                chapterSize = cList.size
-                simulatedChapterSize = book.simulatedTotalChapterNum()
-                publishSnapshot()
-                if (readerChapterInputWindow.next == null) loadContent(durChapterIndex + 1)
-            }
-        }
+        // 书源刷新目录已随书源功能移除。
     }
 
     fun pageAnim(): Int {
@@ -1870,7 +1870,6 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
                             book.getUseReplaceRule(otherSettingsGateway.currentSettings.replaceEnableDefault),
                             chineseConverterType = readSettingsGateway.currentSettings.chineseConverterType,
                         )
-                        SourceCallBack.callBackBook(SourceCallBack.SAVE_READ, bookSource, book, it)
                     }
                     book.update()
                     lastProgressSaveAt = book.durChapterTime
@@ -2058,9 +2057,6 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         // Move expensive cleanup off the main thread
         CoroutineScope(SupervisorJob() + IO).launch {
             ImageProvider.clear()
-            if (!CacheBookService.isRun) {
-                CacheBook.close()
-            }
         }
     }
 

@@ -160,7 +160,6 @@
     <string name="retry">Retry</string>
     <string name="web_service">Web Service</string>
     <string name="web_service_desc">Editing Sources or Reading Books via Web</string>
-    <string name="web_edit_source">Edit book sources on the web</string>
     <string name="offline_cache">Offline cache</string>
     <string name="offline_cache_t">Offline cache</string>
     <string name="offline_cache_s">Cache the selected chapter(s) to Storage</string>
@@ -176,8 +175,6 @@
         Legado (YueDu 3.0) download link：\n https://github.com/gedoor/legado/releases
     </string>
     <string name="version_name">Version %s</string>
-    <string name="pt_background_verification">Background-verification</string>
-    <string name="ps_background_verification">You can operate freely when verifying the book source</string>
     <string name="pt_auto_refresh">Auto-Refresh</string>
     <string name="ps_auto_refresh">Update books automatically when opening the software</string>
     <string name="pt_auto_download">Auto-download</string>
@@ -284,8 +281,6 @@
     <string name="save_tts_timer">Save timer</string>
     <string name="edit_source">Edit source</string>
     <string name="edit_book_source">Edit Book source</string>
-    <string name="disable_book_source">Disable Book source</string>
-    <string name="add_book_source">Add Book Source</string>
     <string name="add_rss_source">Add RSS source</string>
     <string name="book_file_selector">Add books</string>
     <string name="scan_book_source">Scan</string>
@@ -301,7 +296,6 @@
     <string name="add">Add</string>
     <string name="save">Save</string>
     <string name="minus">Minus</string>
-    <string name="import_book_source">Import book sources</string>
     <string name="import_local">Import local</string>
     <string name="import_on_line">Import online</string>
     <string name="replace_rule_title">Replacement</string>
@@ -321,7 +315,6 @@
     <string name="adjust">Adjust</string>
     <string name="scroll_bar">Scroll bar</string>
     <string name="clear_all_content">Clearing the cache will delete all saved chapters. Are you sure to delete it?</string>
-    <string name="book_source_share_url">Book sources sharing</string>
     <string name="replace_rule_summary">Rule name</string>
     <string name="replace_rule_invalid">Pattern rule is empty or does not conform the regex specification.</string>
     <string name="select_action">Selection action</string>
@@ -364,12 +357,10 @@
     <string name="clear_font">Default font</string>
     <string name="find_on_www">Discovery</string>
     <string name="find_source_manage">Discovery</string>
-    <string name="find_empty">No content.Go to Sources management to add it!</string>
     <string name="del_all">Delete all</string>
     <string name="searchHistory">Search history</string>
     <string name="clear">Clear</string>
     <string name="showTitle">Display book title on text</string>
-    <string name="refresh_default">Book Sources sync</string>
     <string name="no_last_chapter">No latest chapter.</string>
     <string name="showTimeBattery">Display time and battery</string>
     <string name="showLine">Display divider</string>
@@ -436,9 +427,7 @@
     <string name="copy_complete">Copied successfully</string>
     <string name="bookshelf_management">Shelf Management</string>
     <string name="clear_bookshelf_s">It will delete all books. Be careful,please.</string>
-    <string name="search_book_source">Search book sources</string>
     <string name="search_rss_source">Search RSS sources</string>
-    <string name="search_book_source_num">Search( %d sources in total)</string>
     <string name="chapter_list_size">Chapters(%d)</string>
     <string name="text_bold">Bold</string>
     <string name="text_font">Font</string>
@@ -458,21 +447,18 @@
     <string name="title_padding">Title Padding</string>
     <string name="header_padding">Header Padding</string>
     <string name="footer_padding">Footer Padding</string>
-    <string name="check_book_source">Check book sources</string>
     <string name="book_source_check_completed">Check completed: %1$d succeeded, %2$d failed</string>
     <string name="book_source_check_cancelled">Check stopped: %1$d succeeded, %2$d failed, %3$d cancelled</string>
     <string name="book_source_check_waiting">Waiting to check</string>
     <string name="book_source_check_running">Checking</string>
     <string name="book_source_check_succeeded">Check succeeded</string>
     <string name="book_source_check_failed">Check failed: %1$s</string>
-    <string name="book_source_check_source_missing">Check failed: source no longer exists</string>
     <string name="book_source_check_save_failed">Check failed: unable to save result, %1$s</string>
     <string name="book_source_check_incomplete">Check failed: task did not finish</string>
     <string name="book_source_check_item_cancelled">Check cancelled</string>
     <string name="book_source_check_default_keyword">My</string>
     <string name="book_source_import_success">Import completed</string>
     <string name="book_source_import_failed">Import failed</string>
-    <string name="book_source_invalid_source">Not a book source</string>
     <string name="book_source_export_open_failed">Unable to open export file</string>
     <string name="book_source_export_failed">Export failed: %1$s</string>
     <string name="book_source_upload_success">Upload completed: %1$s</string>
@@ -515,7 +501,6 @@
     <string name="book_info_edit">Edit book information</string>
     <string name="ps_default_read">Use Shelf as start page</string>
     <string name="pt_default_read">Auto Jump to Recent List</string>
-    <string name="replace_scope">Replacement object. Book name or source URL is available</string>
     <string name="menu_action_group">Groups</string>
     <string name="download_path">Cache path</string>
     <string name="sys_file_picker">System file picker</string>
@@ -687,7 +672,6 @@
     <string name="theme_mode_desc">Select a theme you want</string>
     <string name="join_qq_group">Join QQ group</string>
     <string name="bg_image_per">Set the background image requires storage permission</string>
-    <string name="input_book_source_url">Input book source address</string>
     <string name="del_file">Delete file</string>
     <string name="del_file_success">Deleted file</string>
     <string name="sure_del_file">Are you sure to delete this file?</string>
@@ -738,7 +722,6 @@
     <string name="select_folder">Select a folder</string>
     <string name="select_book">Select books</string>
     <string name="select_file">Select a file</string>
-    <string name="no_find">No Discovery, you can add it in BookSource</string>
     <string name="restore_default">Restore default</string>
     <string name="set_download_per">Custom cache path requires Storage permission</string>
     <string name="black">Black</string>
@@ -774,7 +757,6 @@
     <string name="is_enable">Enable</string>
     <string name="enable_js">Enable js</string>
     <string name="load_with_base_url">Load BaseUrl</string>
-    <string name="all_source">All Sources</string>
     <string name="cannot_empty">The input content cannot be empty</string>
     <string name="clear_find_cache">Clear Discovery cache</string>
     <string name="edit_find">Edit Discovery</string>
@@ -859,7 +841,6 @@
     <string name="other_folder">Other folder</string>
     <string name="text_too_long_qr_error">There are too many words to create a QR code</string>
     <string name="share_rss_source">RSS sources sharing</string>
-    <string name="share_book_source">Book sources sharing</string>
     <string name="auto_dark_mode">Automatic switching dark mode</string>
     <string name="auto_dark_mode_s">Following system dark mode</string>
     <string name="go_back">Go back</string>
@@ -1227,7 +1208,6 @@
     <string name="pref_media_button_per_next_summary">Previous Paragraph|Next Paragraph/Previous Chapter|Next Chapter</string>
     <string name="read_aloud_by_page_summary">Turning pages in time, with a pause when the page is turned</string>
     <string name="check_source_show_debug_message">Check book source shows debug message</string>
-    <string name="check_source_show_debug_message_summary">Show network status and timestamp during source checking</string>
     <string name="need_login">Require Login</string>
     <string name="pref_cronet_summary">use Cronet access network</string>
     <string name="anti_alias">Anti-Aliasing</string>
@@ -1307,7 +1287,6 @@
     <!-- check source config string -->
     <string name="check_source_config">Check setting</string>
     <string name="check_source_item">Check item</string>
-    <string name="check_source_timeout">Single book source check timeout (seconds)</string>
     <string name="timeout">Timeout</string>
     <string name="seconds">Seconds</string>
     <string name="less_than">Less than</string>
@@ -1367,7 +1346,6 @@
     <string name="cover_rule_summary">Use the cover rule to retrieve the cover when entering the details page</string>
     <string name="cover_rule_fields_required">Search URL and cover rule cannot be empty</string>
     <string name="cover_selected_images_count">%1$d images selected</string>
-    <string name="scroll_to_dur_source">Navigate to the current book source</string>
     <string name="sys_tts_config">System tts Settings</string>
     <string name="sys_tts_config_summary">Open the system tts settings interface</string>
     <string name="cannot_timed_non_playback">When the non-playback state is not legal</string>
@@ -1462,7 +1440,6 @@
     <string name="change_search_scope">Toggle search scope</string>
     <string name="copy_rule">Copy Rule</string>
     <string name="paste_rule">Paste Rule</string>
-    <string name="groups_or_source">Multi-group / book source</string>
     <string name="replace_state_change">Replace (enable / disable)</string>
     <string name="show_last_update_time">Show Last Updated Time</string>
     <string name="refresh_list">Refresh list</string>
@@ -1594,7 +1571,6 @@
     <string name="webdav_application_authorization_error">Fail to authorize WebDAV application</string>
     <string name="respondTime">respondTime: %1$d ms</string>
     <string name="load_word_count">Load word count</string>
-    <string name="replace_exclude_scope">Exclude range, optional title or source URL</string>
     <string name="format_js_rule">Format Rule (formatJs)</string>
     <string name="adjust_pos">Adjustment position</string>
     <string name="error_scope_input">Please enter the correct range</string>
@@ -1620,7 +1596,6 @@
     <string name="open_book_info_by_click_title">Click on the book title to open details</string>
     <string name="export_wait">Waiting for export</string>
     <string name="show_bookshelf_fast_scroller">Show Quick Scroll Bar</string>
-    <string name="export_all_use_book_source">Export book source for all books</string>
     <string name="keep_enable">Retain Enabled Status</string>
     <string name="preview_image_by_click">Click to preview image</string>
     <string name="default_home_page">Default Homepage</string>
@@ -1928,8 +1903,6 @@
     <string name="add_as_new_book">Add as New Book</string>
     <string name="bookshelf_book_conflict_title">Book Already on Shelf</string>
     <string name="bookshelf_book_conflict_message">A book with the same title and author already exists. Replace it while keeping its reading data, or add another copy.</string>
-    <string name="existing_book_source">Existing source: %1$s</string>
-    <string name="new_book_source">New source: %1$s</string>
     <string name="latest_chapter_info">Latest chapter: %1$s</string>
     <string name="quick_add_to_shelf">Quick Add to Shelf</string>
     <string name="book_added_to_shelf">Book added to shelf</string>
@@ -1939,7 +1912,6 @@
     <string name="tip_custom_mode">The theme engine depends on Monet. Dynamic colors and custom themes do not take effect on devices below Android 12.</string>
     <string name="restart_required_message">Changing this option requires a restart</string>
     <string name="restart_later_message">Restart Later</string>
-    <string name="search_select_group">Select Book Source Group</string>
     <string name="day_night_switch">Light/Dark Mode Switch</string>
     <string name="reader_target_dark_mode">Dark mode</string>
     <string name="reader_target_light_mode">Light mode</string>
@@ -2097,9 +2069,7 @@
     <string name="search_layout_list">List layout</string>
     <string name="search_layout_source_grouped">Source grouped</string>
     <string name="content_quality_detection">Content quality detection</string>
-    <string name="content_quality_detection_summary">Filter sources with suspicious or unrelated chapter content</string>
     <string name="content_quality_chapters">Chapters to sample</string>
-    <string name="content_quality_chapters_summary">Examples: 1,3,5 or 1-5; sources with fewer chapters than the largest specified number are excluded</string>
     <string name="content_quality_keywords">Protagonist or keywords</string>
     <string name="content_quality_keywords_summary">Separate multiple keywords with commas or spaces</string>
     <string name="content_quality_skip_chars">Characters to skip at chapter head</string>
@@ -2107,7 +2077,6 @@
     <string name="content_quality_pipeline">Chapter count → content cleaning → keyword matching → auto exclude</string>
     <string name="content_quality_start">Run detection</string>
     <string name="content_quality_progress">Checked %1$d/%2$d: %3$s</string>
-    <string name="content_quality_result">Checked %1$d books, excluded %2$d sources</string>
     <string name="content_quality_excluded">Excluded by quality check</string>
     <string name="content_quality_stage_chapter_count">Chapters</string>
     <string name="content_quality_stage_cleaning">Clean</string>
@@ -2396,27 +2365,22 @@
     <string name="homepage_quick_actions">Quick Actions</string>
     <string name="homepage_add_module">Add Module</string>
     <string name="homepage_module_list">Module List</string>
-    <string name="homepage_browse_source_modules">Browse Source Modules</string>
     <string name="homepage_set_detail">Set Detail</string>
     <string name="homepage_module_manage">Homepage Module Manager</string>
     <string name="homepage_all_groups">All Groups</string>
     <string name="homepage_tab_joined">Joined</string>
-    <string name="homepage_tab_source_modules">Source Modules</string>
     <string name="homepage_tab_discover">Discover</string>
     <string name="homepage_no_joined_modules">No joined modules</string>
     <string name="homepage_standard_modules_sortable">Standard Modules (Drag to reorder)</string>
     <string name="homepage_infinite_module_bottom">Bottom Infinite Module</string>
     <string name="homepage_in_effect">In effect</string>
     <string name="homepage_blocked">Blocked</string>
-    <string name="homepage_source_json_empty">The source\'s homepageModules JSON is empty</string>
     <string name="homepage_already_joined">Already joined</string>
     <string name="homepage_module_type">Module Type</string>
-    <string name="homepage_source_no_discover">This source has no discover items</string>
     <string name="homepage_select_items">Select Items</string>
     <string name="homepage_manual_add">+ Manual Add</string>
     <string name="homepage_n_modules">%1$d modules</string>
     <string name="homepage_no_modules">No modules</string>
-    <string name="homepage_browse_to_add">Browse Source Modules to Add</string>
     <string name="homepage_standard_module">Standard Module</string>
     <string name="homepage_infinite_module_slot">Infinite Module Slot</string>
     <string name="homepage_new_custom_set">+ New Custom Set</string>
@@ -2461,8 +2425,6 @@
     <string name="home_webdav_backup_load_error">Couldn\'t load backup information</string>
     <string name="home_webdav_backup_confirmation">Back up current data to WebDAV now?</string>
     <string name="home_webdav_restore_confirmation">Restore WebDAV backup %1$s? Current data may be overwritten.</string>
-    <string name="homepage_no_source_sets_selected">No source sets selected</string>
-    <string name="homepage_add_module_definition">Please add homepage module definitions in the book source</string>
     <string name="homepage_collapse">Collapse</string>
     <string name="homepage_show_all">Show All</string>
     <string name="homepage_default">Default</string>
@@ -2664,7 +2626,6 @@
     <string name="debug_finished">Debug finished</string>
     <string name="save_failed">Save failed</string>
     <string name="book_not_found">Book not found</string>
-    <string name="source_not_exist">Source does not exist</string>
     <string name="sync_complete">Sync complete</string>
     <string name="clear_cache_error">Error clearing cache</string>
     <string name="upload_success">Upload successful</string>
@@ -2676,7 +2637,6 @@
     <string name="login_error">Login error</string>
     <string name="read_aloud_timer_format">Read aloud timer: %1$d minutes</string>
     <string name="audio_focus_not_acquired">Audio focus not acquired</string>
-    <string name="source_already_checking">Sources are being checked, please wait</string>
     <string name="check_timeout">Check timeout</string>
     <string name="js_disabled">JS disabled</string>
     <string name="website_disabled">Website disabled</string>
@@ -2742,7 +2702,6 @@
     <string name="a11y_next_result">Next result</string>
     <string name="a11y_locate_current_chapter">Locate current chapter</string>
     <string name="a11y_server_list">Server list</string>
-    <string name="a11y_pin_source">Pin source</string>
     <string name="a11y_expanded">Expanded</string>
     <string name="a11y_collapsed">Collapsed</string>
     <string name="a11y_long_press_reorder">Long press and drag to reorder</string>
@@ -2765,7 +2724,6 @@
     <string name="a11y_read_progress_page">Page %1$d of %2$d</string>
     <string name="a11y_read_progress_chapter">Chapter %1$d of %2$d</string>
     <string name="a11y_debug_example">Debug example: %1$s</string>
-    <string name="a11y_book_source_action">Book source: %1$s. Long press for source actions.</string>
     <string name="search_txt_toc_rule">Search TXT directory rules</string>
     <string name="search_dict_rule">Search dictionary rules</string>
     <string name="search_highlight_tag_rule">Search tag rules</string>
@@ -3328,7 +3286,6 @@
     <string name="manga_reader_menu_color_custom">Custom seed color</string>
     <string name="manga_reader_display_filter">Display and filters</string>
     <string name="manga_reader_click_areas">Nine-grid tap areas</string>
-    <string name="manga_reader_source_actions">Source actions</string>
     <string name="manga_reader_webtoon_gap">Webtoon with gaps</string>
     <string name="manga_reader_left_to_right">Left to right</string>
     <string name="manga_reader_right_to_left">Right to left</string>
@@ -3402,7 +3359,6 @@
     <string name="manga_reader_action_failed">Action failed</string>
     <string name="manga_reader_details_failed">Failed to load details</string>
     <string name="manga_reader_details_error">Details page error: %1$s</string>
-    <string name="manga_reader_no_source">No suitable source</string>
     <string name="manga_reader_auto_source_failed">Automatic source change failed</string>
     <string name="manga_reader_auto_background">Automatic page background</string>
     <string name="manga_reader_scale_type">Page scale type</string>
@@ -3464,7 +3420,6 @@
     <string name="bookshelf_conflict_options_title">Data to Carry Over</string>
     <string name="bookshelf_conflict_actions_hint">Keep both: copy the selected fields from the existing book to the new one. Migrate: replace the existing book with the new one using the selected fields.</string>
     <string name="bookshelf_conflict_coexist_done">Added as another copy</string>
-    <string name="bookshelf_conflict_migrate_done">Migrated to the new source</string>
     <string name="bookshelf_conflict_resolve_failed">Could not finish the operation</string>
     <string name="bookshelf_conflict_toc_failed">Could not load the table of contents. Migration cancelled, please retry.</string>
     <string name="read_aloud_overlay_permission">Display capsule over other apps</string>
@@ -3481,4 +3436,5 @@
     <string name="chrome_surface_style_liquid">Liquid glass</string>
     <string name="theme_eink_display">E-Ink display</string>
     <string name="home_landscape_display">Landscape home</string>
+    <string name="legacy_book_source_removed">Book source support has been removed in this version</string>
 </resources>

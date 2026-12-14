@@ -28,9 +28,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.ui.about.MarkdownSheet
-import io.legado.app.ui.book.source.edit.SourceEditFieldCard
-import io.legado.app.ui.book.source.edit.SourceEditFieldSheet
-import io.legado.app.ui.book.source.edit.SourceEditOptionCard
+import io.legado.app.ui.widget.components.sourceEdit.SourceEditFieldCard
+import io.legado.app.ui.widget.components.sourceEdit.SourceEditFieldSheet
+import io.legado.app.ui.widget.components.sourceEdit.SourceEditOptionCard
 import io.legado.app.ui.widget.components.AppFloatingActionButton
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.log.AppLogSheet

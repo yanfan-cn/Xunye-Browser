@@ -34,21 +34,10 @@ data class MainRouteWebView(
 ) : MainRoute
 
 @Serializable
-data class MainRouteBookSourceManage(
-    val importUrl: String? = null,
-) : MainRoute
-
-@Serializable
-data class MainRouteBookSourceEdit(val sourceUrl: String? = null) : MainRoute
-
-@Serializable
 data object MainRouteRssSourceManage : MainRoute
 
 @Serializable
 data class MainRouteRssSourceEdit(val sourceUrl: String? = null) : MainRoute
-
-@Serializable
-data class MainRouteBookSourceDebug(val sourceUrl: String? = null) : MainRoute
 
 @Serializable
 data class MainRouteRssSourceDebug(val sourceUrl: String? = null) : MainRoute
@@ -165,19 +154,10 @@ data object MainRouteReadRecordOverview : MainRoute
 data class MainRouteCache(val groupId: Long) : MainRoute
 
 @Serializable
-data object MainRouteBookCacheManage : MainRoute
-
-@Serializable
 data class MainRouteAudioPlay(
     val bookUrl: String? = null,
     val inBookshelf: Boolean = true,
     val sharedCoverKey: String? = null,
-) : MainRoute
-
-@Serializable
-data class MainRouteSearch(
-    val key: String?,
-    val scopeRaw: String? = null
 ) : MainRoute
 
 @Serializable
@@ -236,13 +216,6 @@ data object MainRouteRssFavorites : MainRoute
 data object MainRouteRuleSub : MainRoute
 
 @Serializable
-data class MainRouteExploreShow(
-    val title: String?,
-    val sourceUrl: String,
-    val exploreUrl: String?,
-) : MainRoute
-
-@Serializable
 data class MainRouteSearchContent(
     val bookUrl: String,
     val searchWord: String? = null,
@@ -260,11 +233,8 @@ object MainRouteConst {
     const val ROUTE_MAIN = "main"
     const val ROUTE_SOURCE_LOGIN = "source/login"
     const val ROUTE_WEB_VIEW = "web/view"
-    const val ROUTE_BOOK_SOURCE_MANAGE = "source/book/manage"
-    const val ROUTE_BOOK_SOURCE_EDIT = "source/book/edit"
     const val ROUTE_RSS_SOURCE_MANAGE = "source/rss/manage"
     const val ROUTE_RSS_SOURCE_EDIT = "source/rss/edit"
-    const val ROUTE_BOOK_SOURCE_DEBUG = "source/book/debug"
     const val ROUTE_RSS_SOURCE_DEBUG = "source/rss/debug"
     const val ROUTE_SETTINGS = "settings"
     const val ROUTE_SETTINGS_OTHER = "settings/other"
@@ -290,12 +260,10 @@ object MainRouteConst {
     const val ROUTE_IMPORT_LOCAL = "import/local"
     const val ROUTE_IMPORT_REMOTE = "import/remote"
     const val ROUTE_CACHE = "cache"
-    const val ROUTE_BOOK_CACHE_MANAGE = "book/cache/manage"
     const val ROUTE_AUDIO_PLAY = "book/read/audio"
     /** SPEC-190: 阅读器 Activity 二级目的地的 start-route 标识。 */
     const val ROUTE_BOOK_VOICE_CASTING = "book/voice_casting"
     const val ROUTE_CLOUD_TTS_ENGINES = "cloud/tts/engines"
-    const val ROUTE_SEARCH = "search"
     const val ROUTE_SEARCH_CONTENT = "book/searchContent"
     const val ROUTE_BOOK_CHARACTER_DETAIL = "book/character/detail"
     const val ROUTE_BOOK_CHARACTER_NETWORK = "book/character/network"
@@ -304,7 +272,6 @@ object MainRouteConst {
     const val ROUTE_BOOK_KNOWLEDGE_DETAIL = "book/knowledge/detail"
     const val ROUTE_BOOK_EVENT_LIST = "book/event/list"
     const val ROUTE_BOOK_EVENT_DETAIL = "book/event/detail"
-    const val ROUTE_EXPLORE_SHOW = "explore/show"
     const val ROUTE_RSS_SORT = "rss/sort"
     const val ROUTE_RSS_READ = "rss/read"
     const val ROUTE_RSS_FAVORITES = "rss/favorites"

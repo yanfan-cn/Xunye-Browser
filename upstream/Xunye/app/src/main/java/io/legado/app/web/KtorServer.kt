@@ -16,15 +16,12 @@ import io.ktor.server.websocket.*
 import io.ktor.utils.io.readAvailable
 import io.legado.app.api.ReturnData
 import io.legado.app.api.controller.BookController
-import io.legado.app.api.controller.BookSourceController
 import io.legado.app.api.controller.ReplaceRuleController
 import io.legado.app.api.controller.RssSourceController
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.service.WebService
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.stackTraceStr
-import io.legado.app.web.socket.BookSearchWebSocket
-import io.legado.app.web.socket.BookSourceDebugWebSocket
 import io.legado.app.web.socket.RssSourceDebugWebSocket
 import io.legado.app.web.utils.AssetsWeb
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +51,6 @@ class KtorServer(private val port: Int) {
             }
 
             routing {
-                post("/saveBookSource") { handlePost { BookSourceController.saveSource(it) } }
-                post("/saveBookSources") { handlePost { BookSourceController.saveSources(it) } }
-                post("/deleteBookSources") { handlePost { BookSourceController.deleteSources(it) } }
                 post("/saveBook") { handlePost { BookController.saveBook(it) } }
                 post("/deleteBook") { handlePost { BookController.deleteBook(it) } }
                 post("/saveBookProgress") { handlePost { BookController.saveBookProgress(it) } }
@@ -118,8 +112,6 @@ class KtorServer(private val port: Int) {
                 post("/deleteReplaceRule") { handlePost { ReplaceRuleController.delete(it) } }
                 post("/testReplaceRule") { handlePost { ReplaceRuleController.testRule(it) } }
 
-                get("/getBookSource") { handleGet { BookSourceController.getSource(it) } }
-                get("/getBookSources") { handleGet { BookSourceController.sources } }
                 get("/getBookshelf") { handleGet { BookController.bookshelf } }
                 get("/getChapterList") { handleGet { BookController.getChapterList(it) } }
                 get("/refreshToc") { handleGet { BookController.refreshToc(it) } }
@@ -154,14 +146,8 @@ class KtorServer(private val port: Int) {
         wsServer = embeddedServer(CIO, port = wsPort) {
             install(WebSockets)
             routing {
-                webSocket("/bookSourceDebug") {
-                    BookSourceDebugWebSocket(this).handle()
-                }
                 webSocket("/rssSourceDebug") {
                     RssSourceDebugWebSocket(this).handle()
-                }
-                webSocket("/searchBook") {
-                    BookSearchWebSocket(this).handle()
                 }
             }
         }.start(wait = false)

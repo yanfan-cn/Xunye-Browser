@@ -83,7 +83,6 @@ import io.legado.app.feature.reader.legacy.ReaderOrientationPageAnim
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
 import io.legado.app.help.IntentHelp
 import io.legado.app.model.ReadBook
-import io.legado.app.model.SourceCallBack
 import io.legado.app.model.translation.TranslationChapterStatus
 import io.legado.app.ui.book.info.BookInfoActivity
 import io.legado.app.ui.book.read.page.entities.PageDirection
@@ -397,11 +396,8 @@ fun ReadBookRouteScreen(
                         when (effect) {
                             // Launcher-dependent effects — handled directly by route
                             is ReadBookEffect.OpenSourceEdit -> {
-                                sourceEditLauncher.launch(
-                                    MainActivity.createBookSourceEditIntent(
-                                        context,
-                                        effect.sourceUrl
-                                    )
+                                context.toastOnUi(
+                                    context.getString(io.legado.app.R.string.legacy_book_source_removed)
                                 )
                             }
                             is ReadBookEffect.OpenChapterList -> {
@@ -431,16 +427,9 @@ fun ReadBookRouteScreen(
                                 )
                             }
                             is ReadBookEffect.RunSourceCustomButton -> {
-                                (context as? AppCompatActivity)?.let { activity ->
-                                    SourceCallBack.callBackBtn(
-                                        activity,
-                                        effect.event,
-                                        effect.source,
-                                        effect.book,
-                                        effect.chapter,
-                                        BookType.text,
-                                    )
-                                }
+                                context.toastOnUi(
+                                    context.getString(io.legado.app.R.string.legacy_book_source_removed)
+                                )
                             }
                             is ReadBookEffect.OpenSearch -> {
                                 onOpenSearch(effect.word, effect.bookUrl, effect.autoFocus)

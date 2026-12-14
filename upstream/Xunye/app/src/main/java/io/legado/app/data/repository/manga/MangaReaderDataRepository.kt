@@ -9,7 +9,6 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.readRecord.ReadRecordSession
 import io.legado.app.data.repository.ReadRecordRepository
 import io.legado.app.domain.gateway.BackupSettingsGateway
-import io.legado.app.domain.gateway.BookCacheDownloadGateway
 import io.legado.app.domain.gateway.MangaReaderDataGateway
 import io.legado.app.domain.model.manga.MangaBookPresentation
 import io.legado.app.domain.model.manga.MangaBookState
@@ -27,9 +26,6 @@ import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.source.getSourceType
 import io.legado.app.help.storage.Backup
-import io.legado.app.model.cache.CacheDownloadRequest
-import io.legado.app.model.cache.CacheDownloadSource
-import io.legado.app.model.cache.ChapterSelection
 import io.legado.app.help.book.isPdf
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.localBook.PdfFile
@@ -37,7 +33,6 @@ import io.legado.app.model.localBook.PDF_MANGA_CHAPTER_URL
 import io.legado.app.model.localBook.isLegacyPdfChapterUrl
 import io.legado.app.model.localBook.pdfMangaPageUrl
 import io.legado.app.model.localBook.pdfMangaProgressPage
-import io.legado.app.model.webBook.WebBook
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -48,7 +43,6 @@ class MangaReaderDataRepository(
     private val uploadReadingProgressUseCase: UploadReadingProgressUseCase,
     private val backupSettingsGateway: BackupSettingsGateway,
     private val readRecordRepository: ReadRecordRepository,
-    private val bookCacheDownloadGateway: BookCacheDownloadGateway,
 ) : MangaReaderDataGateway {
 
     private var readingStartedAt: Long? = null
@@ -79,16 +73,7 @@ class MangaReaderDataRepository(
         }
         val source = database.bookSourceDao.getBookSource(book.origin)
         if (!book.isLocal && book.tocUrl.isEmpty()) {
-            val activeSource = source ?: throw NoStackTraceException(
-                application.getString(R.string.manga_reader_details_failed),
-            )
-            val oldBook = book.copy()
-            WebBook.getBookInfoAwait(activeSource, book, canReName = false)
-            if (oldBook.bookUrl == book.bookUrl) database.bookDao.update(book)
-            else {
-                database.bookDao.replace(oldBook, book)
-                BookHelp.updateCacheFolder(oldBook, book)
-            }
+            throw NoStackTraceException(application.getString(R.string.legacy_book_source_removed))
         }
         var chapterCount = database.bookChapterDao.getChapterCount(book.bookUrl)
         if (book.isPdf) {
@@ -107,20 +92,7 @@ class MangaReaderDataRepository(
                 database.bookDao.update(book)
                 chapterCount = chapters.size
             } else {
-                val activeSource = source ?: throw NoStackTraceException(
-                    application.getString(R.string.error_load_toc),
-                )
-                val oldBook = book.copy()
-                val chapters = WebBook.getChapterListAwait(activeSource, book, true).getOrThrow()
-                if (oldBook.bookUrl == book.bookUrl) {
-                    database.bookDao.update(book)
-                } else {
-                    database.bookDao.replace(oldBook, book)
-                    BookHelp.updateCacheFolder(oldBook, book)
-                }
-                database.bookChapterDao.delByBook(oldBook.bookUrl)
-                database.bookChapterDao.insert(*chapters.toTypedArray())
-                chapterCount = chapters.size
+                throw NoStackTraceException(application.getString(R.string.legacy_book_source_removed))
             }
         }
         if (chapterCount == 0) chapterCount = database.bookChapterDao.getChapterCount(book.bookUrl)
@@ -165,15 +137,7 @@ class MangaReaderDataRepository(
     }
 
     override suspend fun prefetchChapter(bookUrl: String, chapterIndex: Int) {
-        val book = database.bookDao.getBook(bookUrl) ?: return
-        if (book.isLocal) return
-        bookCacheDownloadGateway.start(
-            CacheDownloadRequest(
-                bookUrl = bookUrl,
-                selection = ChapterSelection.Single(chapterIndex),
-                source = CacheDownloadSource.ReadPreload,
-            )
-        )
+        // 书源章节缓存已随书源功能移除；本地/PDF 漫画无需预取。
     }
 
     override suspend fun retainChapterResources(bookUrl: String, chapterIndexes: Set<Int>) {

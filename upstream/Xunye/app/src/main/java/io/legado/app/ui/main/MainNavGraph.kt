@@ -49,7 +49,6 @@ import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.constant.BookType
 import io.legado.app.core.ui.player.PlayerMorphAppearance
 import io.legado.app.core.ui.player.PlayerMorphHost
-import io.legado.app.domain.model.BookSearchScope
 import io.legado.app.domain.model.PlaybackCapsuleSource
 import io.legado.app.domain.model.PlaybackCapsuleState
 import io.legado.app.domain.model.settings.AppUiConfiguration
@@ -60,7 +59,6 @@ import io.legado.app.help.book.preferMangaReader
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.ReadAloudSessionStore
-import io.legado.app.model.SourceCallBack
 import io.legado.app.service.AudioPlayService
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.AboutEffect
@@ -73,10 +71,6 @@ import io.legado.app.ui.book.audio.AudioPlayEffect
 import io.legado.app.ui.book.audio.AudioPlayIntent
 import io.legado.app.ui.book.audio.AudioPlayScreenContent
 import io.legado.app.ui.book.audio.AudioPlayViewModel
-import io.legado.app.ui.book.cache.manage.BookCacheManageRouteScreen
-import io.legado.app.ui.book.explore.ExploreShowIntent
-import io.legado.app.ui.book.explore.ExploreShowRouteScreen
-import io.legado.app.ui.book.explore.ExploreShowViewModel
 import io.legado.app.ui.book.import.local.ImportBookRouteScreen
 import io.legado.app.ui.book.import.remote.RemoteBookRouteScreen
 import io.legado.app.ui.book.info.BookInfoRouteScreen
@@ -121,16 +115,8 @@ import io.legado.app.ui.book.readaloud.cloudtts.CloudTtsTab
 import io.legado.app.ui.book.readaloud.cloudtts.CloudTtsViewModel
 import io.legado.app.ui.book.readaloud.morph.ReadAloudMorphState
 import io.legado.app.ui.book.readaloud.player.rememberPlayerThemeOverride
-import io.legado.app.ui.book.search.SearchIntent
-import io.legado.app.ui.book.search.SearchRouteScreen
-import io.legado.app.ui.book.search.SearchViewModel
 import io.legado.app.ui.book.searchContent.SearchContentRouteScreen
 import io.legado.app.ui.book.searchContent.SearchContentViewModel
-import io.legado.app.ui.book.source.debug.BookSourceDebugRoute
-import io.legado.app.ui.book.source.debug.BookSourceDebugViewModel
-import io.legado.app.ui.book.source.edit.BookSourceEditRoute
-import io.legado.app.ui.book.source.edit.BookSourceEditViewModel
-import io.legado.app.ui.book.source.manage.BookSourceRouteScreen
 import io.legado.app.ui.browser.WebViewModel
 import io.legado.app.ui.browser.WebViewRouteScreen
 import io.legado.app.ui.config.ConfigNavScreen
@@ -168,7 +154,6 @@ import io.legado.app.ui.rss.source.edit.RssSourceEditRoute
 import io.legado.app.ui.rss.source.edit.RssSourceEditViewModel
 import io.legado.app.ui.rss.source.manage.RssSourceRouteScreen
 import io.legado.app.ui.rss.subscription.RuleSubRouteScreen
-import io.legado.app.ui.widget.components.changeSource.ChangeSourceSheet
 import io.legado.app.ui.widget.components.privacy.PrivateReadGate
 import io.legado.app.ui.widget.components.privacy.PrivateVerifyGate
 import io.legado.app.utils.openUrl
@@ -338,9 +323,6 @@ fun MainActivity.mainEntryProvider(
             intent = browserIntent,
             viewModel = viewModel,
             onFinish = onNavigateBack,
-            onImportBookSource = { importUrl ->
-                onNavigateToRoute(MainRouteBookSourceManage(importUrl))
-            },
             // SPEC-149: 涓庝富娴忚鍣ㄤ竴鑷寸殑闃呰鍏ュ彛锛堜功婧愰獙璇?娣遍摼浼氳瘽鍐咃級銆?
             onOpenReader = { bookUrl ->
                 startActivity(
@@ -371,55 +353,6 @@ fun MainActivity.mainEntryProvider(
             viewModel = viewModel,
             host = this@mainEntryProvider,
             onBack = onNavigateBack,
-        )
-    }
-    entry<MainRouteBookSourceManage>(
-        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
-    ) { route ->
-        BookSourceRouteScreen(
-            initialImportUrl = route.importUrl,
-            closeAfterImport = route.importUrl != null,
-            onImportClosed = onNavigateBack,
-            onBackClick = onNavigateBack,
-            onAddSource = { onNavigateToRoute(MainRouteBookSourceEdit()) },
-            onEditSource = { onNavigateToRoute(MainRouteBookSourceEdit(it)) },
-            onLoginSource = {
-                onNavigateToRoute(MainRouteSourceLogin(SourceLoginType.BookSource, it))
-            },
-            onSearchSource = { sourceName, sourceUrl ->
-                val scopeRaw = BookSearchScope.encodeSource(sourceName, sourceUrl)
-                onNavigateToRoute(MainRouteSearch(null, scopeRaw))
-            },
-            onDebugSource = { sourceUrl ->
-                onNavigateToRoute(MainRouteBookSourceDebug(sourceUrl))
-            },
-        )
-    }
-    entry<MainRouteBookSourceEdit>(
-        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
-    ) { route ->
-        val viewModel = koinViewModel<BookSourceEditViewModel>(
-            key = "BookSourceEdit:${route.sourceUrl.orEmpty()}",
-        )
-        BookSourceEditRoute(
-            sourceUrl = route.sourceUrl,
-            viewModel = viewModel,
-            onBack = { savedSourceUrl ->
-                if (backStack.size == 1) {
-                    savedSourceUrl?.let {
-                        this@mainEntryProvider.setResult(
-                            android.app.Activity.RESULT_OK,
-                            Intent().putExtra("origin", it),
-                        )
-                    }
-                    this@mainEntryProvider.finish()
-                } else onNavigateBack()
-            },
-            onLogin = {
-                onNavigateToRoute(MainRouteSourceLogin(SourceLoginType.BookSource, it))
-            },
-            onDebug = { onNavigateToRoute(MainRouteBookSourceDebug(it)) },
-            onSearch = { onNavigateToRoute(MainRouteSearch(null, it.toString())) },
         )
     }
     entry<MainRouteRssSourceManage>(
@@ -456,14 +389,6 @@ fun MainActivity.mainEntryProvider(
             },
             onDebug = { onNavigateToRoute(MainRouteRssSourceDebug(it)) },
         )
-    }
-    entry<MainRouteBookSourceDebug>(
-        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
-    ) { route ->
-        val viewModel = koinViewModel<BookSourceDebugViewModel>(
-            key = "BookSourceDebug:${route.sourceUrl.orEmpty()}",
-        )
-        BookSourceDebugRoute(route.sourceUrl, viewModel, onNavigateBack)
     }
     entry<MainRouteRssSourceDebug>(
         metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
@@ -541,16 +466,6 @@ fun MainActivity.mainEntryProvider(
             onNavigateToChat = {
                 onNavigateToRoute(MainRouteAiChat)
             },
-            onNavigateToSearch = { key ->
-                onNavigateToRoute(
-                    MainRouteSearch(
-                        key = key?.trim()?.takeIf { it.isNotEmpty() }
-                    )
-                )
-            },
-            onNavigateToScopedSearch = { scopeRaw ->
-                onNavigateToRoute(MainRouteSearch(key = null, scopeRaw = scopeRaw))
-            },
             onNavigateToRemoteImport = {
                 onNavigateToRoute(MainRouteImportRemote)
             },
@@ -559,9 +474,6 @@ fun MainActivity.mainEntryProvider(
             },
             onNavigateToCache = { groupId ->
                 onNavigateToRoute(MainRouteCache(groupId))
-            },
-            onNavigateToBookCacheManage = {
-                onNavigateToRoute(MainRouteBookCacheManage)
             },
             onOpenBookshelfBook = { book, sharedCoverKey ->
                 if (book.isAudio) {
@@ -602,23 +514,8 @@ fun MainActivity.mainEntryProvider(
                     )
                 )
             },
-            onNavigateToExploreShow = { title, sourceUrl, exploreUrl ->
-                onNavigateToRoute(
-                    MainRouteExploreShow(
-                        title = title,
-                        sourceUrl = sourceUrl,
-                        exploreUrl = exploreUrl
-                    )
-                )
-            },
             onNavigateToSourceLogin = { type, sourceUrl ->
                 onNavigateToRoute(MainRouteSourceLogin(type, sourceUrl))
-            },
-            onNavigateToBookSourceManage = {
-                onNavigateToRoute(MainRouteBookSourceManage())
-            },
-            onNavigateToBookSourceEdit = {
-                onNavigateToRoute(MainRouteBookSourceEdit(it))
             },
             onNavigateToRssSourceManage = {
                 onNavigateToRoute(MainRouteRssSourceManage)
@@ -818,14 +715,6 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
-    entry<MainRouteBookCacheManage>(
-        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
-    ) {
-        BookCacheManageRouteScreen(
-            onBackClick = { onNavigateBack() }
-        )
-    }
-
     entry<MainRouteReadAloudPlayer>(metadata = sheetEntryMetadata()) {
         LaunchedEffect(Unit) {
             ReadAloudPlayerOverlayBus.request(PlaybackCapsuleState(source = PlaybackCapsuleSource.ReadAloud))
@@ -856,43 +745,6 @@ fun MainActivity.mainEntryProvider(
             viewModel = viewModel,
             autoFocus = route.autoFocus,
             onBack = { onNavigateBack() },
-        )
-    }
-
-    entry<MainRouteSearch> { route ->
-        val searchViewModel = koinViewModel<SearchViewModel>()
-
-        LaunchedEffect(route.key, route.scopeRaw, searchViewModel) {
-            searchViewModel.onIntent(
-                SearchIntent.Initialize(
-                    key = route.key,
-                    scopeRaw = route.scopeRaw
-                )
-            )
-        }
-
-        SearchRouteScreen(
-            viewModel = searchViewModel,
-            onBack = {
-                onNavigateBack()
-            },
-            onOpenBookInfo = { name, author, bookUrl, origin, coverPath, _ ->
-                startActivity(
-                    MainActivity.createBookInfoIntent(
-                        this@mainEntryProvider,
-                        name = name,
-                        author = author,
-                        bookUrl = bookUrl,
-                        origin = origin,
-                        coverPath = coverPath,
-                    )
-                )
-            },
-            onOpenSourceManage = {
-                onNavigateToRoute(MainRouteBookSourceManage())
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = LocalNavAnimatedContentScope.current,
         )
     }
 
@@ -980,9 +832,6 @@ fun MainActivity.mainEntryProvider(
     ) {
         RuleSubRouteScreen(
             onBackClick = { onNavigateBack() },
-            onImportBookSource = {
-                onNavigateToRoute(MainRouteBookSourceManage(it))
-            },
         )
     }
 
@@ -1249,36 +1098,6 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
-    entry<MainRouteExploreShow> { route ->
-        val exploreViewModel = koinViewModel<ExploreShowViewModel>()
-
-        LaunchedEffect(route.sourceUrl, route.exploreUrl, exploreViewModel) {
-            exploreViewModel.onIntent(
-                ExploreShowIntent.InitData(route.sourceUrl, route.exploreUrl)
-            )
-        }
-
-        ExploreShowRouteScreen(
-            viewModel = exploreViewModel,
-            title = route.title ?: stringResource(R.string.x_settings_explore),
-            onBack = { onNavigateBack() },
-            onBookClick = { book, _ ->
-                startActivity(
-                    MainActivity.createBookInfoIntent(
-                        this@mainEntryProvider,
-                        name = book.name,
-                        author = book.author,
-                        bookUrl = book.bookUrl,
-                        origin = book.origin,
-                        coverPath = book.coverUrl,
-                    )
-                )
-            },
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = LocalNavAnimatedContentScope.current,
-        )
-    }
-
     entry<MainRouteHighlightTagRule>(
         metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
     ) {
@@ -1363,40 +1182,11 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
     )
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by audioPlayViewModel.uiState.collectAsStateWithLifecycle()
-    var showAudioChangeSource by remember { mutableStateOf(false) }
-    val sourceEditResult = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (it.resultCode == Activity.RESULT_OK) {
-            audioPlayViewModel.onIntent(AudioPlayIntent.SourceEdited)
-        }
-    }
-
     fun copyAudioPlayUrl() {
-        AudioPlay.book?.let {
-            SourceCallBack.callBackBtn(
-                this@AudioPlayerMorphOverlay,
-                SourceCallBack.CLICK_COPY_PLAY_URL,
-                AudioPlay.bookSource,
-                it,
-                AudioPlay.durChapter,
-                BookType.audio,
-                result = AudioPlayService.url,
-            ) {
-                sendToClip(AudioPlayService.url)
-            }
-        }
+        sendToClip(AudioPlayService.url)
     }
 
     fun finishAudioPlay() {
-        if (AudioPlay.inBookshelf) {
-            SourceCallBack.callBackBook(
-                SourceCallBack.END_READ,
-                AudioPlay.bookSource,
-                AudioPlay.book,
-                AudioPlay.durChapter
-            )
-        }
         onDismiss()
     }
 
@@ -1420,22 +1210,15 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
     LaunchedEffect(audioPlayViewModel) {
         audioPlayViewModel.effects.collectLatest { effect ->
             when (effect) {
-                is AudioPlayEffect.OpenChangeSource -> showAudioChangeSource = true
-
-                is AudioPlayEffect.OpenLogin -> startActivity(
-                    MainActivity.createSourceLoginIntent(
-                        this@AudioPlayerMorphOverlay,
-                        SourceLoginType.BookSource,
-                        effect.sourceUrl
-                    )
+                is AudioPlayEffect.OpenChangeSource -> toastOnUi(
+                    getString(R.string.legacy_book_source_removed)
                 )
-
+                is AudioPlayEffect.OpenLogin -> toastOnUi(
+                    getString(R.string.legacy_book_source_removed)
+                )
                 AudioPlayEffect.CopyPlayUrl -> copyAudioPlayUrl()
-                is AudioPlayEffect.OpenEditSource -> sourceEditResult.launch(
-                    MainActivity.createBookSourceEditIntent(
-                        this@AudioPlayerMorphOverlay,
-                        effect.sourceUrl
-                    )
+                is AudioPlayEffect.OpenEditSource -> toastOnUi(
+                    getString(R.string.legacy_book_source_removed)
                 )
 
                 is AudioPlayEffect.ShowToast -> toastOnUi(effect.message)
@@ -1468,27 +1251,13 @@ internal fun MainActivity.AudioPlayerMorphOverlay(
         visible = visible,
         awaitCapsuleAnchor = awaitCapsuleAnchor,
         predictiveBackEnabled = predictiveBackEnabled,
-        backEnabled = uiState.activeSheet == null && !showAudioChangeSource,
+        backEnabled = uiState.activeSheet == null,
         onDismiss = ::finishAudioPlay,
     ) { onCollapse ->
         AudioPlayScreenContent(
             state = uiState,
             onIntent = audioPlayViewModel::onIntent,
             onBack = onCollapse,
-        )
-    }
-    val audioBook = AudioPlay.book
-    if (showAudioChangeSource && audioBook != null) {
-        ChangeSourceSheet(
-            show = true,
-            oldBook = audioBook,
-            onDismissRequest = { showAudioChangeSource = false },
-            onReplace = { source, book, toc, _ ->
-                audioPlayViewModel.changeTo(source, book, toc)
-            },
-            onAddAsNew = { book, toc ->
-                audioPlayViewModel.addToBookshelf(book, toc)
-            },
         )
     }
 }

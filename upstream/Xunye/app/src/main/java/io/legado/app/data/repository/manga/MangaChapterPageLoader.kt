@@ -10,7 +10,6 @@ import io.legado.app.domain.model.manga.MangaChapterContent
 import io.legado.app.domain.model.manga.MangaPageContent
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
-import io.legado.app.model.webBook.WebBook
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.toList
 
@@ -85,13 +84,8 @@ private class RemoteChapterContentLoader(
             }
             throw NoStackTraceException(application.getString(io.legado.app.R.string.content_empty))
         }
-        val source = database.bookSourceDao.getBookSource(book.origin)
-            ?: throw NoStackTraceException(application.getString(io.legado.app.R.string.manga_reader_details_failed))
-        val nextUrl = database.bookChapterDao.getChapter(book.bookUrl, chapter.index + 1)?.url
-        return WebBook.getContentAwait(source, book, chapter, nextUrl).also { content ->
-            if (content.isEmpty() && !chapter.isVolume) {
-                throw NoStackTraceException(application.getString(io.legado.app.R.string.content_empty))
-            }
-        }
+        throw NoStackTraceException(
+            application.getString(io.legado.app.R.string.legacy_book_source_removed)
+        )
     }
 }

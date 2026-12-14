@@ -16,8 +16,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.HazeState
-import io.legado.app.constant.BookType
-import io.legado.app.model.SourceCallBack
 import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetRoute
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetTab
@@ -47,8 +45,6 @@ fun MangaReaderRouteScreen(
     restoreSystemBarsVisible: Boolean,
     onFinish: (bookshelfChanged: Boolean) -> Unit,
     onOpenBookInfo: (name: String, author: String, bookUrl: String) -> Unit,
-    onOpenSourceLogin: (sourceUrl: String) -> Unit,
-    onOpenSourceEdit: (sourceUrl: String) -> Unit,
     onOpenWebView: (
         title: String?,
         url: String,
@@ -99,23 +95,6 @@ fun MangaReaderRouteScreen(
                         currentState.sourceType,
                     )
                 }
-                is MangaReaderEffect.OpenSourceLogin -> onOpenSourceLogin(effect.sourceUrl)
-                is MangaReaderEffect.OpenSourceEdit -> onOpenSourceEdit(effect.sourceUrl)
-                is MangaReaderEffect.RunSourceCustomButton -> SourceCallBack.callBackBtn(
-                    activity,
-                    effect.event,
-                    effect.source,
-                    effect.book,
-                    effect.chapter,
-                    BookType.image,
-                )
-                is MangaReaderEffect.OpenPaymentUrl -> onOpenWebView(
-                    activity.getString(io.legado.app.R.string.chapter_pay),
-                    effect.url,
-                    effect.sourceOrigin,
-                    effect.sourceName,
-                    effect.sourceType,
-                )
                 is MangaReaderEffect.SetWindowBrightness -> {
                     activity.window.attributes = activity.window.attributes.apply {
                         screenBrightness = if (effect.auto) {

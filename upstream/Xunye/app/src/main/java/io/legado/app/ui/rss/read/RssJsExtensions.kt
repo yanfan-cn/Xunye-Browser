@@ -11,7 +11,6 @@ import io.legado.app.data.entities.RssReadRecord
 import io.legado.app.data.entities.RssSource
 import io.legado.app.help.JsExtensions
 import io.legado.app.model.analyzeRule.AnalyzeRule
-import io.legado.app.ui.association.AddToBookshelfDialog
 import io.legado.app.ui.login.SourceLoginType
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.ui.widget.dialog.PhotoDialog
@@ -59,13 +58,11 @@ open class RssJsExtensions(activity: AppCompatActivity?, source: BaseSource?) : 
     @JavascriptInterface
     fun searchBook(key: String, searchScope: String?) {
         activityRef.get()?.let {
-            it.startActivity(MainActivity.createSearchIntent(it, key, searchScope))
+            val url = io.legado.app.browser.engine.BrowserNtpPrefs(it).searchEngine()
+                .buildSearchUrl(key)
+            io.legado.app.browser.engine.BrowserOpenBridge.offer(url)
+            it.startActivity(MainActivity.createHomeIntent(it))
         }
-    }
-
-    @JavascriptInterface
-    fun addBook(bookUrl: String) {
-        activityRef.get()?.showDialogFragment(AddToBookshelfDialog(bookUrl))
     }
 
     fun showPhoto(src: String) {
@@ -188,22 +185,7 @@ open class RssJsExtensions(activity: AppCompatActivity?, source: BaseSource?) : 
                     }
                 }
 
-                "explore" -> {
-                    val toSource = origin?.let { o ->
-                        appDb.bookSourceDao.getBookSource(o)
-                    } ?: (source as? BookSource) ?: return@launch
-                    val sourceUrl = toSource.bookSourceUrl
-                    withContext(Main) {
-                        activity.startActivity(
-                            MainActivity.createExploreShowIntent(
-                                context = activity,
-                                exploreName = title,
-                                sourceUrl = sourceUrl,
-                                exploreUrl = url
-                            )
-                        )
-                    }
-                }
+                "explore" -> activity.toastOnUi(R.string.legacy_book_source_removed)
             }
         }
     }

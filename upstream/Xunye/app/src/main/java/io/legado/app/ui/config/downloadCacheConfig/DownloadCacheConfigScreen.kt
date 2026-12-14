@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.browser.engine.StorageCacheCategory
 import io.legado.app.browser.engine.formatStorageSize
-import io.legado.app.model.CacheBook
 import io.legado.app.ui.browser.StorageCacheEffect
 import io.legado.app.ui.browser.StorageCacheIntent
 import io.legado.app.ui.browser.StorageCacheUiState
@@ -152,10 +151,10 @@ fun DownloadCacheConfigScreen(
                         title = stringResource(R.string.cache_book_threads_num_title),
                         description = stringResource(R.string.cache_book_threads_num_summary),
                         value = settings.cacheBookThreadCount
-                            .coerceIn(1, CacheBook.maxDownloadConcurrency)
+                            .coerceIn(1, 16)
                             .toFloat(),
-                        defaultValue = CacheBook.maxDownloadConcurrency.toFloat(),
-                        valueRange = 1f..CacheBook.maxDownloadConcurrency.toFloat(),
+                        defaultValue = 16.toFloat(),
+                        valueRange = 1f..16.toFloat(),
                         onValueChange = {
                             onIntent(
                                 DownloadCacheConfigIntent.SetCacheBookThreadCount(it.toInt())

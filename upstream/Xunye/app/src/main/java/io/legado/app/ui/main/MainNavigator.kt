@@ -68,11 +68,8 @@ object MainNavigator {
 
             is MainRouteWebView -> backStack.add(route)
 
-            is MainRouteBookSourceManage,
-            is MainRouteBookSourceEdit,
             MainRouteRssSourceManage,
             is MainRouteRssSourceEdit,
-            is MainRouteBookSourceDebug,
             is MainRouteRssSourceDebug -> backStack.add(route)
 
             MainRouteReadAloudPlayer -> backStack.add(route)
@@ -97,7 +94,6 @@ object MainNavigator {
             is MainRouteImportLocal,
             MainRouteImportRemote,
             is MainRouteCache,
-            MainRouteBookCacheManage,
             MainRouteBrowserBookmarks,
             MainRouteBrowserDownloads,
             MainRouteBrowserHistory,
@@ -138,21 +134,6 @@ object MainNavigator {
                 backStack.add(route)
             }
 
-            is MainRouteSearch -> {
-                if (
-                    currentRoute == MainRouteHome ||
-                    currentRoute is MainRouteExploreShow ||
-                    currentRoute is MainRouteBookSourceManage ||
-                    currentRoute is MainRouteSearch
-                ) {
-                    backStack.add(route)
-                } else {
-                    backStack.clear()
-                    backStack.add(MainRouteHome)
-                    backStack.add(route)
-                }
-            }
-
             is MainRouteBookCharacterDetail,
             is MainRouteBookCharacterNetwork,
             is MainRouteBookCharacterList,
@@ -174,20 +155,6 @@ object MainNavigator {
                     currentRoute is MainRouteBookKnowledgeDetail ||
                     currentRoute is MainRouteBookEventList ||
                     currentRoute is MainRouteBookEventDetail
-                ) {
-                    backStack.add(route)
-                } else {
-                    backStack.clear()
-                    backStack.add(MainRouteHome)
-                    backStack.add(route)
-                }
-            }
-
-            is MainRouteExploreShow -> {
-                if (
-                    currentRoute == MainRouteHome ||
-                    currentRoute is MainRouteSearch ||
-                    currentRoute is MainRouteExploreShow
                 ) {
                     backStack.add(route)
                 } else {
@@ -402,19 +369,8 @@ object MainNavigator {
                     )
                 } ?: MainRouteHome
 
-            MainRouteConst.ROUTE_BOOK_SOURCE_MANAGE -> MainRouteBookSourceManage(
-                intent?.getStringExtra(MainIntent.EXTRA_BOOK_SOURCE_IMPORT)
-            )
-            MainRouteConst.ROUTE_BOOK_SOURCE_EDIT -> MainRouteBookSourceEdit(
-                intent?.getStringExtra(MainIntent.EXTRA_SOURCE_URL)
-            )
-
             MainRouteConst.ROUTE_RSS_SOURCE_MANAGE -> MainRouteRssSourceManage
             MainRouteConst.ROUTE_RSS_SOURCE_EDIT -> MainRouteRssSourceEdit(
-                intent?.getStringExtra(MainIntent.EXTRA_SOURCE_URL)
-            )
-
-            MainRouteConst.ROUTE_BOOK_SOURCE_DEBUG -> MainRouteBookSourceDebug(
                 intent?.getStringExtra(MainIntent.EXTRA_SOURCE_URL)
             )
 
@@ -450,7 +406,6 @@ object MainNavigator {
                 ) ?: -1L
             )
 
-            MainRouteConst.ROUTE_BOOK_CACHE_MANAGE -> MainRouteBookCacheManage
             // SPEC-190: 阅读器不再作为 MainActivity 路由；其二级目的地经独立 MainActivity
             // 实例的 start route 打开。
             MainRouteConst.ROUTE_SEARCH_CONTENT -> MainRouteSearchContent(
@@ -471,11 +426,6 @@ object MainNavigator {
                 bookUrl = intent?.getStringExtra(MainIntent.EXTRA_BOOK_URL),
                 inBookshelf = intent?.getBooleanExtra(MainIntent.EXTRA_IN_BOOKSHELF, true) != false,
             )
-            MainRouteConst.ROUTE_SEARCH -> MainRouteSearch(
-                key = intent?.getStringExtra(MainIntent.EXTRA_SEARCH_KEY),
-                scopeRaw = intent?.getStringExtra(MainIntent.EXTRA_SEARCH_SCOPE)
-            )
-
             // SPEC-193: ROUTE_BOOK_INFO 移除——详情经 BookInfoActivity 承载，
             // 不再走 Main 的 start-route 解析（旧外链回落主页）。
 
@@ -527,16 +477,6 @@ object MainNavigator {
                     MainRouteBookEventDetail(
                         bookUrl = bookUrl,
                         eventId = intent.getStringExtra(MainIntent.EXTRA_EVENT_ID),
-                    )
-                } ?: MainRouteHome
-
-            MainRouteConst.ROUTE_EXPLORE_SHOW -> intent?.getStringExtra(MainIntent.EXTRA_SOURCE_URL)
-                ?.takeIf { it.isNotBlank() }
-                ?.let { sourceUrl ->
-                    MainRouteExploreShow(
-                        title = intent.getStringExtra(MainIntent.EXTRA_EXPLORE_NAME),
-                        sourceUrl = sourceUrl,
-                        exploreUrl = intent.getStringExtra(MainIntent.EXTRA_EXPLORE_URL),
                     )
                 } ?: MainRouteHome
 

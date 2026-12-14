@@ -84,7 +84,10 @@ class SharedReceiverActivity : AppCompatActivity() {
             }
             startActivity(MainActivity.createHomeIntent(this))
         } else {
-            startActivity(MainActivity.createSearchIntent(this, text))
+            val url = io.legado.app.browser.engine.BrowserNtpPrefs(this).searchEngine()
+                .buildSearchUrl(text)
+            BrowserOpenBridge.offer(url)
+            startActivity(MainActivity.createHomeIntent(this))
         }
     }
 

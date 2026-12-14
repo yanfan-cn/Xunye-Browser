@@ -168,20 +168,11 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
             sourceVerificationEnable, refetchAfterSuccess, html,
         )
 
-        fun createBookSourceManageIntent(context: Context, importSource: String? = null) =
-            MainIntent.createBookSourceManageIntent(context, importSource)
-
-        fun createBookSourceEditIntent(context: Context, sourceUrl: String? = null) =
-            MainIntent.createBookSourceEditIntent(context, sourceUrl)
-
         fun createRssSourceManageIntent(context: Context) =
             MainIntent.createRssSourceManageIntent(context)
 
         fun createRssSourceEditIntent(context: Context, sourceUrl: String? = null) =
             MainIntent.createRssSourceEditIntent(context, sourceUrl)
-
-        fun createBookSourceDebugIntent(context: Context, sourceUrl: String?) =
-            MainIntent.createBookSourceDebugIntent(context, sourceUrl)
 
         fun createRssSourceDebugIntent(context: Context, sourceUrl: String?) =
             MainIntent.createRssSourceDebugIntent(context, sourceUrl)
@@ -208,9 +199,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
 
         fun createCacheIntent(context: Context, groupId: Long = -1L): Intent =
             MainIntent.createCacheIntent(context, groupId)
-
-        fun createBookCacheManageIntent(context: Context): Intent =
-            MainIntent.createBookCacheManageIntent(context)
 
         fun createReadBookIntent(
             context: Context,
@@ -250,12 +238,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
             bookUrl = bookUrl,
             inBookshelf = inBookshelf,
         )
-
-        fun createSearchIntent(
-            context: Context,
-            key: String? = null,
-            scopeRaw: String? = null
-        ): Intent = MainIntent.createSearchIntent(context, key, scopeRaw)
 
         fun createBookInfoIntent(
             context: Context,
@@ -305,12 +287,6 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
             eventId: String? = null,
         ): Intent = MainIntent.createBookEventDetailIntent(context, bookUrl, eventId)
 
-        fun createExploreShowIntent(
-            context: Context,
-            exploreName: String? = null,
-            sourceUrl: String,
-            exploreUrl: String? = null,
-        ): Intent = MainIntent.createExploreShowIntent(context, exploreName, sourceUrl, exploreUrl)
     }
 
     private val viewModel by viewModel<MainViewModel>()

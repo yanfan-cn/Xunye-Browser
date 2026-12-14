@@ -24,10 +24,6 @@ import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.model.Debug
 import io.legado.app.ui.about.MarkdownSheet
-import io.legado.app.ui.book.source.debug.BookSourceDebugFilter
-import io.legado.app.ui.book.source.debug.BookSourceDebugStatus
-import io.legado.app.ui.book.source.debug.DebugChipRow
-import io.legado.app.ui.book.source.debug.DebugEntryCard
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.AppFloatingActionButton
 import io.legado.app.ui.widget.components.AppScaffold
@@ -54,14 +50,14 @@ fun RssSourceDebugScreen(
     }
     val shown = state.entries.filter {
         when (state.filter) {
-            BookSourceDebugFilter.All -> true
-            BookSourceDebugFilter.Messages -> it.kind == Debug.EventKind.Message || it.kind == Debug.EventKind.Completed
-            BookSourceDebugFilter.Sources -> it.kind.isSourcePayload
-            BookSourceDebugFilter.Errors -> it.kind == Debug.EventKind.Error
+            RssDebugFilter.All -> true
+            RssDebugFilter.Messages -> it.kind == Debug.EventKind.Message || it.kind == Debug.EventKind.Completed
+            RssDebugFilter.Sources -> it.kind.isSourcePayload
+            RssDebugFilter.Errors -> it.kind == Debug.EventKind.Error
         }
     }
     LaunchedEffect(shown.size) {
-        if (state.status == BookSourceDebugStatus.Running && shown.isNotEmpty()) list.animateScrollToItem(
+        if (state.status == RssDebugStatus.Running && shown.isNotEmpty()) list.animateScrollToItem(
             shown.lastIndex
         )
     }
@@ -83,9 +79,9 @@ fun RssSourceDebugScreen(
         },
         floatingActionButton = {
             AppFloatingActionButton(
-                onClick = { onIntent(if (state.status == BookSourceDebugStatus.Running) RssSourceDebugIntent.Stop else RssSourceDebugIntent.Start) },
-                icon = if (state.status == BookSourceDebugStatus.Running) Symbols.Stop else Symbols.PlayArrow,
-                tooltipText = if (state.status == BookSourceDebugStatus.Running) {
+                onClick = { onIntent(if (state.status == RssDebugStatus.Running) RssSourceDebugIntent.Stop else RssSourceDebugIntent.Start) },
+                icon = if (state.status == RssDebugStatus.Running) Symbols.Stop else Symbols.PlayArrow,
+                tooltipText = if (state.status == RssDebugStatus.Running) {
                     stringResource(R.string.x_rss_stop)
                 } else {
                     stringResource(R.string.x_rss_start_debug)
@@ -149,7 +145,7 @@ fun RssSourceDebugScreen(
             }
             item("filters") {
                 DebugChipRow {
-                    items(BookSourceDebugFilter.entries, key = { it.name }) { filter ->
+                    items(RssDebugFilter.entries, key = { it.name }) { filter ->
                         ToggleChip(
                             filter.label,
                             state.filter == filter,
@@ -201,12 +197,12 @@ private val RssSourceDebugTarget.hint: String
         }
     )
 
-private val BookSourceDebugFilter.label: String
+private val RssDebugFilter.label: String
     @Composable get() = stringResource(
         when (this) {
-            BookSourceDebugFilter.All -> R.string.x_rss_filter_all
-            BookSourceDebugFilter.Messages -> R.string.x_rss_filter_messages
-            BookSourceDebugFilter.Sources -> R.string.x_rss_filter_sources
-            BookSourceDebugFilter.Errors -> R.string.x_rss_filter_errors
+            RssDebugFilter.All -> R.string.x_rss_filter_all
+            RssDebugFilter.Messages -> R.string.x_rss_filter_messages
+            RssDebugFilter.Sources -> R.string.x_rss_filter_sources
+            RssDebugFilter.Errors -> R.string.x_rss_filter_errors
         }
     )

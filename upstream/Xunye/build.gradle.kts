@@ -1,4 +1,4 @@
-@DisableCachingByDefault(because = "架构验证任务没有输出文件")
+﻿@DisableCachingByDefault(because = "架构验证任务没有输出文件")
 abstract class VerifyConfigArchitectureTask : DefaultTask() {
 
     @get:InputDirectory
@@ -234,11 +234,8 @@ val verifyConfigArchitecture = tasks.register<VerifyConfigArchitectureTask>(
             "io/legado/app/receiver/MediaButtonReceiver.kt" to 2,
             "io/legado/app/service/WebService.kt" to 2,
             "io/legado/app/ui/association/ImportReplaceRuleDialog.kt" to 1,
-            "io/legado/app/ui/book/explore/ExploreShowViewModel.kt" to 2,
             "io/legado/app/ui/book/read/ReadBookViewModel.kt" to 2,
             "io/legado/app/ui/book/readRecord/ReadRecordViewModel.kt" to 1,
-            "io/legado/app/ui/book/search/SearchViewModel.kt" to 3,
-            "io/legado/app/ui/config/CheckSourceConfig.kt" to 1,
             "io/legado/app/ui/config/otherConfig/OtherConfigViewModel.kt" to 1,
             "io/legado/app/ui/replace/ReplaceRuleViewModel.kt" to 2,
             "io/legado/app/utils/ContextExtensions.kt" to 12,
@@ -258,17 +255,15 @@ val verifyConfigArchitecture = tasks.register<VerifyConfigArchitectureTask>(
     // 清理时逐条下调/删除。护栏会自动要求"减少了就下调基线"，防止回退。
     legacyUiDaoAccessBaseline.set(
         mapOf(
-            "io/legado/app/ui/association/AddToBookshelfDialog.kt" to 5,
             "io/legado/app/ui/association/ImportReplaceRuleDialog.kt" to 1,
             "io/legado/app/ui/association/ImportRssSourceDialog.kt" to 1,
             "io/legado/app/ui/book/read/ReadBookController.kt" to 3,
             // 护栏缺席期间 main 新增（整书页码估算），随合并冻结
             "io/legado/app/ui/book/read/pageestimate/ExactChapterPageCountStore.kt" to 3,
-            "io/legado/app/ui/book/search/SearchScope.kt" to 4,
             "io/legado/app/ui/config/bookshelfConfig/BookshelfManageScreenConfig.kt" to 1,
             "io/legado/app/ui/main/MainNavGraph.kt" to 2,
             "io/legado/app/ui/rss/article/RssArticlesCompose.kt" to 1,
-            "io/legado/app/ui/rss/read/RssJsExtensions.kt" to 8,
+            "io/legado/app/ui/rss/read/RssJsExtensions.kt" to 7,
             "io/legado/app/ui/widget/dialog/BottomWebViewDialog.kt" to 1,
         )
     )

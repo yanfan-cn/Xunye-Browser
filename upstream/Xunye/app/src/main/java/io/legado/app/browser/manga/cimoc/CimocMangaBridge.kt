@@ -1,4 +1,4 @@
-﻿package io.legado.app.browser.manga.cimoc
+package io.legado.app.browser.manga.cimoc
 
 import android.content.Context
 import com.haleydu.cimoc.core.Manga

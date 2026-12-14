@@ -56,7 +56,7 @@ class DebugScenarioActivity : AppCompatActivity() {
                         AppConfigStore.putLong(PreferKey.saveTabPosition, BookGroup.IdAll)
                         MainIntent.createHomeIntent(this@DebugScenarioActivity)
                     }
-                    ENTRY_SOURCE_MANAGE -> MainIntent.createBookSourceManageIntent(
+                    ENTRY_SOURCE_MANAGE -> MainIntent.createHomeIntent(
                         this@DebugScenarioActivity
                     )
                     ENTRY_THEME_CONFIG -> MainIntent.createIntent(

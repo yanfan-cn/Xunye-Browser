@@ -79,9 +79,6 @@ class OnLineImportActivity :
                 "/readConfig" -> viewModel.getBytes(url) { bytes ->
                     viewModel.importReadConfig(bytes, this::finallyDialog)
                 }
-                "/addToBookshelf" -> showDialogFragment(
-                    AddToBookshelfDialog(url, true)
-                )
                 "/importonline" -> when (it.host) {
                     "booksource" -> openComposeBookSourceImport(url)
                     "rsssource" -> showDialogFragment(
@@ -109,7 +106,11 @@ class OnLineImportActivity :
     }
 
     private fun openComposeBookSourceImport(source: String) {
-        startActivity(MainActivity.createBookSourceManageIntent(this, source))
+        android.widget.Toast.makeText(
+            this,
+            getString(io.legado.app.R.string.legacy_book_source_removed),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
         finish()
     }
 

@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Color
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
-import io.legado.app.data.entities.BookSource
 import io.legado.app.ui.book.manga.config.MangaScrollMode
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -24,8 +23,6 @@ data class MangaReaderUiState(
     val sourceName: String = "",
     val sourceUrl: String? = null,
     val sourceType: Int? = null,
-    val sourceCustomButtonAvailable: Boolean = false,
-    val changeSourceBook: MangaBookSnapshot? = null,
     val pages: ImmutableList<MangaReaderItemUi> = persistentListOf(),
     val currentItemIndex: Int = 0,
     val footerItemIndex: Int? = null,
@@ -33,7 +30,6 @@ data class MangaReaderUiState(
     val pageCount: Int = 0,
     val chapterIndex: Int = 0,
     val chapterCount: Int = 0,
-    val cacheAvailable: Boolean = false,
     val isLoading: Boolean = true,
     val isChapterLoading: Boolean = false,
     val pendingChapterIndex: Int? = null,
@@ -199,23 +195,9 @@ sealed interface MangaReaderIntent {
     data object ReloadContent : MangaReaderIntent
     data class ApplyReadingProgress(val progress: BookProgress) : MangaReaderIntent
     data class OpenChapter(val chapterIndex: Int, val pageIndex: Int) : MangaReaderIntent
-    data class ChangeSourceBook(
-        val book: Book,
-        val toc: List<BookChapter>,
-    ) : MangaReaderIntent
-    data class AddExternalBookToShelf(
-        val book: Book,
-        val toc: List<BookChapter>,
-    ) : MangaReaderIntent
     data object AddCurrentBookToShelf : MangaReaderIntent
     data object DiscardCurrentBookAndExit : MangaReaderIntent
     data object DismissDialog : MangaReaderIntent
-    data object DisableCurrentSource : MangaReaderIntent
-    data object RequestPayCurrentChapter : MangaReaderIntent
-    data object PayCurrentChapter : MangaReaderIntent
-    data object OpenSourceLogin : MangaReaderIntent
-    data object OpenSourceEdit : MangaReaderIntent
-    data class SourceCustomButton(val longClick: Boolean) : MangaReaderIntent
     data object BackPressed : MangaReaderIntent
     data object ToggleMenu : MangaReaderIntent
     data object HideMenu : MangaReaderIntent
@@ -225,13 +207,10 @@ sealed interface MangaReaderIntent {
     data object OpenCatalog : MangaReaderIntent
     data object OpenBookInfo : MangaReaderIntent
     data object OpenChapterUrl : MangaReaderIntent
-    data object ChangeSource : MangaReaderIntent
     data object RefreshChapter : MangaReaderIntent
     data class OpenSettings(val category: MangaReaderSettingsCategory) : MangaReaderIntent
     data object CloseSettings : MangaReaderIntent
     data object OpenSourceActions : MangaReaderIntent
-    data object OpenCacheActions : MangaReaderIntent
-    data class CacheChapters(val selection: MangaCacheSelection) : MangaReaderIntent
     data object ToggleAutoRead : MangaReaderIntent
     data object DismissSheet : MangaReaderIntent
     data class UpdateSetting(
@@ -280,9 +259,7 @@ sealed interface MangaReaderIntent {
 
 sealed interface MangaReaderSheet {
     data object Catalog : MangaReaderSheet
-    data object ChangeSource : MangaReaderSheet
     data object SourceActions : MangaReaderSheet
-    data object CacheActions : MangaReaderSheet
     data class PageActions(
         val pageKey: String,
         val companionPageKey: String? = null,
@@ -298,13 +275,10 @@ sealed interface MangaReaderSheet {
 
 enum class MangaPageAction { SAVE, SAVE_SPREAD, SHARE, SHARE_SPREAD, COPY, COPY_SPREAD, SET_COVER }
 
-enum class MangaCacheSelection { CURRENT, FOLLOWING, ALL }
-
 enum class MangaReaderSettingsCategory { READER, FOOTER, MENU, FILTER, CLICK_ACTIONS, AUTO_READ }
 
 sealed interface MangaReaderDialog {
     data object AddToShelf : MangaReaderDialog
-    data class ConfirmPay(val chapterName: String) : MangaReaderDialog
     data class ConfirmProgress(val progress: BookProgress) : MangaReaderDialog
 }
 
@@ -365,20 +339,6 @@ sealed interface MangaReaderEffect {
     data class Finish(val bookshelfChanged: Boolean = false) : MangaReaderEffect
     data object OpenBookInfo : MangaReaderEffect
     data class OpenChapterUrl(val externalBrowser: Boolean) : MangaReaderEffect
-    data class OpenSourceLogin(val sourceUrl: String) : MangaReaderEffect
-    data class OpenSourceEdit(val sourceUrl: String) : MangaReaderEffect
-    data class RunSourceCustomButton(
-        val event: String,
-        val source: BookSource,
-        val book: Book,
-        val chapter: BookChapter?,
-    ) : MangaReaderEffect
-    data class OpenPaymentUrl(
-        val url: String,
-        val sourceOrigin: String?,
-        val sourceName: String?,
-        val sourceType: Int?,
-    ) : MangaReaderEffect
     data class SetWindowBrightness(val auto: Boolean, val brightness: Int) : MangaReaderEffect
     data class SetSystemBarsVisible(val visible: Boolean) : MangaReaderEffect
     data class ShareImage(val filePath: String) : MangaReaderEffect

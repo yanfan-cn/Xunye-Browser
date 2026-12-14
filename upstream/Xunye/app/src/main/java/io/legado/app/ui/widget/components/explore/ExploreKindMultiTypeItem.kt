@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.data.entities.rule.ExploreKind
-import io.legado.app.domain.usecase.ExploreKindUiUseCase
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.icon.AppIcon
@@ -60,14 +59,13 @@ fun ExploreKindMultiTypeItem(
     onLongClick: (() -> Unit)? = null,
     textAlign: TextAlign = TextAlign.Center,
     minHeight: Dp = 0.dp,
-    useCase: ExploreKindUiUseCase? = null,
     onClick: (() -> Unit)? = null,
     content: (@Composable (displayName: String, isSelected: Boolean, onClick: () -> Unit, trailingIcon: @Composable (() -> Unit)?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val currentActivity = remember(context, activity) { activity ?: context.findActivity() }
     val state =
-        rememberExploreKindItemState(kind, sourceUrl, useCase, currentActivity, onRefreshKinds)
+        rememberExploreKindItemState(kind, sourceUrl, currentActivity, onRefreshKinds)
     state.ResolveDisplayName(displayNameOverride)
 
     var showFullError by remember { mutableStateOf<String?>(null) }
@@ -229,7 +227,7 @@ private fun TextTypeItem(
 ) {
     val scope = rememberCoroutineScope()
     var value by remember(sourceUrl, kind.title) {
-        mutableStateOf(valueOverride ?: state.infoMap?.get(kind.title).orEmpty())
+        mutableStateOf(valueOverride.orEmpty())
     }
     LaunchedEffect(valueOverride) {
         if (valueOverride != null) value = valueOverride
@@ -271,8 +269,6 @@ private fun ToggleTypeItem(
     var char by remember(sourceUrl, kind.title, kind.default, kind.chars) {
         mutableStateOf(
             valueOverride
-                ?: state.infoMap?.get(kind.title)
-                    ?.takeUnless { it.isEmpty() }
                 ?: (kind.default ?: chars.first()).also {
                     state.updateValue(it, onValueChange)
                 }
@@ -310,8 +306,6 @@ private fun SelectTypeItem(
     var selected by remember(sourceUrl, kind.title, kind.default, kind.chars) {
         mutableStateOf(
             valueOverride
-                ?: state.infoMap?.get(kind.title)
-                    ?.takeUnless { it.isEmpty() }
                 ?: (kind.default ?: chars.first()).also {
                     state.updateValue(it, onValueChange)
                 }

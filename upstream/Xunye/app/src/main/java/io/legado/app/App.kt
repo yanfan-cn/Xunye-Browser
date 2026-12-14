@@ -19,7 +19,6 @@ import com.jeremyliao.liveeventbus.logger.DefaultLogger
 import com.script.rhino.ReadOnlyJavaObject
 import com.script.rhino.RhinoScriptEngine
 import com.script.rhino.RhinoWrapFactory
-import io.legado.app.constant.AppConst.channelIdBookSourceCheck
 import io.legado.app.constant.AppConst.channelIdDownload
 import io.legado.app.constant.AppConst.channelIdReadAloud
 import io.legado.app.constant.AppConst.channelIdWeb
@@ -511,17 +510,6 @@ class App : Application(), SingletonImageLoader.Factory {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
-        val bookSourceCheckChannel = NotificationChannel(
-            channelIdBookSourceCheck,
-            getString(R.string.check_book_source),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            enableLights(false)
-            enableVibration(false)
-            setSound(null, null)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
-
         val webChannel = NotificationChannel(
             channelIdWeb,
             getString(R.string.web_service),
@@ -537,7 +525,6 @@ class App : Application(), SingletonImageLoader.Factory {
         notificationManager.createNotificationChannels(
             listOf(
                 downloadChannel,
-                bookSourceCheckChannel,
                 readAloudChannel,
                 webChannel
             )
@@ -547,13 +534,8 @@ class App : Application(), SingletonImageLoader.Factory {
     private fun initRhino() {
         @Suppress("UNUSED_EXPRESSION")
         RhinoScriptEngine
-        RhinoWrapFactory.register(BookSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(RssSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(HttpTTS::class.java, NativeBaseSource.factory)
-        RhinoWrapFactory.register(ExploreRule::class.java, ReadOnlyJavaObject.factory)
-        RhinoWrapFactory.register(SearchRule::class.java, ReadOnlyJavaObject.factory)
-        RhinoWrapFactory.register(BookInfoRule::class.java, ReadOnlyJavaObject.factory)
-        RhinoWrapFactory.register(ContentRule::class.java, ReadOnlyJavaObject.factory)
         RhinoWrapFactory.register(BookChapter::class.java, ReadOnlyJavaObject.factory)
         RhinoWrapFactory.register(Book.ReadConfig::class.java, ReadOnlyJavaObject.factory)
     }

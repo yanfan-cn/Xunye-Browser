@@ -19,7 +19,6 @@ import io.legado.app.R
 import io.legado.app.domain.model.ConflictBookSummary
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.button.series.MediumTonalButton
-import io.legado.app.ui.widget.components.conflict.ConflictBookCard
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.text.AppText
 
@@ -36,8 +35,6 @@ import io.legado.app.ui.widget.components.text.AppText
 @Composable
 fun ShelfActionsSheet(
     show: Boolean,
-    copies: List<ConflictBookSummary>,
-    onOpenCopy: (ConflictBookSummary) -> Unit,
     onGroup: () -> Unit,
     onDelete: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -47,33 +44,6 @@ fun ShelfActionsSheet(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.shelf_actions_title),
     ) {
-        if (copies.isNotEmpty()) {
-            AppText(
-                text = stringResource(R.string.shelf_duplicate_count, copies.size),
-                style = LegadoTheme.typography.titleSmallEmphasized,
-            )
-            AppText(
-                text = stringResource(R.string.bookshelf_conflict_open_hint),
-                style = LegadoTheme.typography.bodySmall,
-                color = LegadoTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(copies, key = { it.bookUrl }) { copy ->
-                    ConflictBookCard(
-                        summary = copy,
-                        onClick = { onOpenCopy(copy) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
         // 两个动作同排、均分宽度。删除不铺底色，用 error 色的图标 + 文字表达危险性，
         // 免得一个删除按钮在面板里显得比「分组」更重。
         Row(

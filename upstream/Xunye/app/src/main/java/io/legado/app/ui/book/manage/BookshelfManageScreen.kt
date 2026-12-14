@@ -56,18 +56,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.constant.IntentAction
 import io.legado.app.data.entities.Book
-import io.legado.app.data.entities.BookChapter
-import io.legado.app.data.entities.BookSource
-import io.legado.app.data.entities.BookSourcePart
-import io.legado.app.domain.usecase.BatchChangeSourcePreviewItem
-import io.legado.app.domain.usecase.BatchChangeSourcePreviewStatus
-import io.legado.app.domain.usecase.ChangeSourceMigrationOptions
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.tryParesExportFileName
 import io.legado.app.service.ExportBookService
-import io.legado.app.ui.book.changesource.ChangeSourceMigrationOptionsSheet
-import io.legado.app.ui.book.info.ChangeSourceSheet
 import io.legado.app.ui.book.info.GroupSelectSheet
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.LegadoTheme.composeEngine
@@ -149,8 +141,6 @@ private fun BookshelfManageScreen(
     val context = LocalContext.current
     var showGroupMenu by remember { mutableStateOf(false) }
     var showFilePickerSheet by remember { mutableStateOf(false) }
-    var showDownloadAllConfirmDialog by remember { mutableStateOf(false) }
-    var showBatchDownloadConfirmDialog by remember { mutableStateOf(false) }
     var showExportSheet by remember { mutableStateOf(false) }
     var showExportSettings by remember { mutableStateOf(false) }
     var showExportFileNameDialog by remember { mutableStateOf(false) }
@@ -159,11 +149,6 @@ private fun BookshelfManageScreen(
     var showGroupSelectSheet by remember { mutableStateOf(false) }
     var showDeleteBookConfirmDialog by remember { mutableStateOf(false) }
     var showCustomExportDialog by remember { mutableStateOf(false) }
-    var showBatchSourcePickerSheet by remember { mutableStateOf(false) }
-    var pendingBatchSources by remember { mutableStateOf<List<BookSource>>(emptyList()) }
-    var singleChangeSourceBook by remember { mutableStateOf<Book?>(null) }
-    var manualSearchPreviewBook by remember { mutableStateOf<Book?>(null) }
-    var otherSourcePreviewItem by remember { mutableStateOf<BatchChangeSourcePreviewItem?>(null) }
     var pendingMoveGroupBookUrl by remember { mutableStateOf<String?>(null) }
     var groupPickerCurrentGroupId by remember { mutableLongStateOf(0L) }
     var moreMenuBookUrl by remember { mutableStateOf<String?>(null) }
@@ -385,22 +370,6 @@ private fun BookshelfManageScreen(
             )
         },
         FabMenuItem(
-            Symbols.Download,
-            stringResource(R.string.x_book_detail_cache_selected)
-        ) {
-            if (selectedBookUrls.isNotEmpty()) {
-                showBatchDownloadConfirmDialog = true
-            }
-        },
-        FabMenuItem(
-            Symbols.Refresh,
-            stringResource(R.string.x_book_detail_batch_change_source)
-        ) {
-            if (selectedBookUrls.isNotEmpty()) {
-                showBatchSourcePickerSheet = true
-            }
-        },
-        FabMenuItem(
             Symbols.Bookmarks,
             stringResource(R.string.move_to_group)
         ) {
@@ -415,13 +384,6 @@ private fun BookshelfManageScreen(
             stringResource(R.string.x_book_detail_export_selected)
         ) {
             exportSelected()
-        },
-        FabMenuItem(
-            Symbols.Delete,
-            stringResource(R.string.clear_cache)
-        ) {
-            viewModel.dispatch(BookshelfManageScreenIntent.ClearCachesForBooks(selectedBookUrls))
-            clearSelection()
         },
         FabMenuItem(
             Symbols.Delete,
@@ -488,17 +450,6 @@ private fun BookshelfManageScreen(
         },
         dropDownMenuContent = { dismiss ->
             RoundDropdownMenuItem(
-                text = stringResource(R.string.download_all),
-                onClick = {
-                    dismiss()
-                    if (state.isDownloadRunning) {
-                        viewModel.dispatch(BookshelfManageScreenIntent.StopDownload)
-                    } else {
-                        showDownloadAllConfirmDialog = true
-                    }
-                }
-            )
-            RoundDropdownMenuItem(
                 text = stringResource(R.string.export_all),
                 onClick = { dismiss(); exportAll() }
             )
@@ -522,7 +473,6 @@ private fun BookshelfManageScreen(
             )
         }
     ) { paddingValues ->
-        val renderVersion by rememberUpdatedState(state.cacheVersion)
         FastScrollLazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -533,15 +483,6 @@ private fun BookshelfManageScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             itemsIndexed(filteredBooks, key = { _, item -> item.bookUrl }) { index, book ->
-                val cacheCount = remember(renderVersion, book.bookUrl) {
-                    viewModel.getCacheCount(book.bookUrl) ?: 0
-                }
-                val isPreparingDownload = viewModel.isBookPreparingDownload(book.bookUrl)
-                val isDownloadingInCacheModel = viewModel.isBookDownloading(book.bookUrl)
-                val isDownloading = isPreparingDownload || isDownloadingInCacheModel
-                val downloadFailureText = viewModel.getDownloadFailureMessage(book.bookUrl)?.let {
-                    stringResource(R.string.cache_download_failed, it)
-                }
                 val isSelected = selectedBookUrls.contains(book.bookUrl)
                 val animatedContainerColor by animateColorAsState(
                     targetValue = if (isSelected)
@@ -551,7 +492,7 @@ private fun BookshelfManageScreen(
                     animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                     label = "CardColor"
                 )
-                val exportMsg = remember(renderVersion, book.bookUrl) {
+                val exportMsg = remember(book.bookUrl) {
                     ExportBookService.exportMsg[book.bookUrl]
                 }
                 ReorderableItem(
@@ -603,12 +544,7 @@ private fun BookshelfManageScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .clickable {
-                                                viewModel.dispatch(
-                                                    BookshelfManageScreenIntent.OpenBookInfoPreview(
-                                                        book,
-                                                        true
-                                                    )
-                                                )
+                                                onOpenBookInfo(book.name, book.author, book.bookUrl)
                                             }
                                             .padding(horizontal = 4.dp),
                                         style = LegadoTheme.typography.titleSmallEmphasized,
@@ -633,8 +569,7 @@ private fun BookshelfManageScreen(
                                         stringResource(R.string.local_book)
                                     } else {
                                         stringResource(
-                                            R.string.download_count,
-                                            cacheCount,
+                                            R.string.x_book_detail_chapter_count,
                                             book.totalChapterNum
                                         )
                                     }
@@ -650,29 +585,6 @@ private fun BookshelfManageScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    SmallTonalButton(
-                                        onClick = {
-                                            if (!book.isLocal) {
-                                                viewModel.dispatch(BookshelfManageScreenIntent.ToggleBookDownload(book))
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        icon = if (isDownloading) Symbols.Stop else Symbols.Download,
-                                        text = if (isDownloading) {
-                                            stringResource(R.string.x_book_detail_stop)
-                                        } else {
-                                            stringResource(R.string.x_browser_b_download)
-                                        },
-                                        contentColor = LegadoTheme.colorScheme.onSurfaceVariant.copy(
-                                            alpha = 0.8f
-                                        )
-                                    )
-                                    VerticalDivider(
-                                        modifier = Modifier
-                                            .height(16.dp)
-                                            .padding(horizontal = 4.dp),
-                                        color = LegadoTheme.colorScheme.outlineVariant
-                                    )
                                     SmallTonalButton(
                                         onClick = { showExportSheetFor(listOf(book)) },
                                         modifier = Modifier.weight(1f),
@@ -712,29 +624,11 @@ private fun BookshelfManageScreen(
                                         onDismissRequest = { moreMenuBookUrl = null }
                                     ) { dismiss ->
                                         RoundDropdownMenuItem(
-                                            text = stringResource(R.string.x_book_detail_change_source),
-                                            onClick = {
-                                                singleChangeSourceBook = book
-                                                dismiss()
-                                            }
-                                        )
-                                        RoundDropdownMenuItem(
                                             text = stringResource(R.string.x_book_detail_delete_book),
                                             onClick = {
                                                 pendingDeleteBookUrls = setOf(book.bookUrl)
                                                 deleteOriginalBookFile = state.deleteBookOriginal
                                                 showDeleteBookConfirmDialog = true
-                                                dismiss()
-                                            }
-                                        )
-                                        RoundDropdownMenuItem(
-                                            text = stringResource(R.string.x_book_detail_delete_cache),
-                                            onClick = {
-                                                viewModel.dispatch(
-                                                    BookshelfManageScreenIntent.ClearCachesForBooks(
-                                                        setOf(book.bookUrl)
-                                                    )
-                                                )
                                                 dismiss()
                                             }
                                         )
@@ -749,14 +643,6 @@ private fun BookshelfManageScreen(
                                         )
                                     )
                                 }
-                                if (downloadFailureText != null) {
-                                    AppText(
-                                        text = downloadFailureText,
-                                        style = LegadoTheme.typography.labelSmall,
-                                        color = LegadoTheme.colorScheme.error,
-                                        maxLines = 1
-                                    )
-                                }
                             }
                         }
                     }
@@ -764,143 +650,6 @@ private fun BookshelfManageScreen(
             }
         }
     }
-
-    ChangeSourceSheet(
-        data = singleChangeSourceBook,
-        onDismissRequest = { singleChangeSourceBook = null },
-        onReplace = { source: BookSource, newBook: Book, toc: List<BookChapter>, options: ChangeSourceMigrationOptions ->
-            viewModel.dispatch(
-                BookshelfManageScreenIntent.ChangeBookSource(
-                    oldBookUrl = singleChangeSourceBook?.bookUrl ?: "",
-                    source = source,
-                    book = newBook,
-                    chapters = toc,
-                    options = options,
-                )
-            )
-            singleChangeSourceBook = null
-        },
-        onAddAsNew = { _: Book, _: List<BookChapter> ->
-            context.toastOnUi(context.getString(R.string.x_book_detail_add_as_new_book_hint))
-        },
-    )
-
-    BookSourcePickerSheet(
-        show = showBatchSourcePickerSheet,
-        title = stringResource(R.string.x_book_detail_select_target_sources),
-        sources = state.bookSources,
-        onDismissRequest = { showBatchSourcePickerSheet = false },
-        onConfirm = { sources ->
-            pendingBatchSources = sources
-            showBatchSourcePickerSheet = false
-        }
-    )
-
-    ChangeSourceMigrationOptionsSheet(
-        show = pendingBatchSources.isNotEmpty(),
-        title = stringResource(R.string.x_book_detail_batch_change_options),
-        subtitle = stringResource(
-            R.string.x_book_detail_batch_change_options_subtitle,
-            selectedBookUrls.size
-        ),
-        onDismissRequest = { pendingBatchSources = emptyList() },
-        onConfirm = { options ->
-            viewModel.dispatch(
-                BookshelfManageScreenIntent.BatchChangeBookSource(
-                    bookUrls = selectedBookUrls,
-                    sources = pendingBatchSources,
-                    options = options,
-                )
-            )
-            pendingBatchSources = emptyList()
-            clearSelection()
-        }
-    )
-
-    BatchChangePreviewSheet(
-        data = state.batchChangePreviewItems.takeIf { it.isNotEmpty() },
-        onDismissRequest = { viewModel.dispatch(BookshelfManageScreenIntent.DismissBatchChangePreview) },
-        onOpenBook = { book, inBookshelf ->
-            viewModel.dispatch(BookshelfManageScreenIntent.OpenBookInfoPreview(book, inBookshelf))
-        },
-        onManualSearch = { book -> manualSearchPreviewBook = book },
-        onSkip = { bookUrl -> viewModel.dispatch(BookshelfManageScreenIntent.SkipPreviewItem(bookUrl)) },
-        onMigrate = { bookUrl -> viewModel.dispatch(BookshelfManageScreenIntent.MigratePreviewItem(bookUrl)) },
-        onAddToShelf = { bookUrl ->
-            viewModel.dispatch(BookshelfManageScreenIntent.AddPreviewItemToShelf(bookUrl))
-        },
-        onShowOtherSources = { item -> otherSourcePreviewItem = item },
-        onMigrateAll = { viewModel.dispatch(BookshelfManageScreenIntent.MigrateAllPreviewItems) },
-        onAddAllToShelf = { viewModel.dispatch(BookshelfManageScreenIntent.AddAllPreviewItemsToShelf) },
-    )
-
-    ChangeSourceSheet(
-        data = manualSearchPreviewBook,
-        onDismissRequest = { manualSearchPreviewBook = null },
-        onReplace = { source: BookSource, newBook: Book, toc: List<BookChapter>, _ ->
-            viewModel.dispatch(
-                BookshelfManageScreenIntent.UpdatePreviewItem(
-                    oldBookUrl = manualSearchPreviewBook?.bookUrl ?: "",
-                    source = source,
-                    book = newBook,
-                    chapterCount = toc.size,
-                )
-            )
-            manualSearchPreviewBook = null
-        },
-        onAddAsNew = { _: Book, _: List<BookChapter> ->
-            context.toastOnUi(context.getString(R.string.x_book_detail_select_candidate_first))
-        },
-    )
-
-    OtherSourceOptionsSheet(
-        item = otherSourcePreviewItem,
-        onDismissRequest = { otherSourcePreviewItem = null },
-        onSelect = { oldBookUrl, index ->
-            viewModel.dispatch(BookshelfManageScreenIntent.SelectPreviewCandidate(oldBookUrl, index))
-            otherSourcePreviewItem = null
-        },
-        onOpenBook = { book ->
-            viewModel.dispatch(BookshelfManageScreenIntent.OpenBookInfoPreview(book, false))
-        }
-    )
-
-    AppAlertDialog(
-        show = state.isChangingSource || state.changeSourceError != null,
-        onDismissRequest = {
-            if (!state.isChangingSource) {
-                viewModel.dispatch(BookshelfManageScreenIntent.DismissChangeSourceStatus)
-            }
-        },
-        title = stringResource(R.string.change_source_batch),
-        content = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (state.isChangingSource) {
-                    AppCircularProgressIndicator()
-                }
-                AppText(
-                    text = state.changeSourceError ?: state.changeSourceProgress
-                    ?: stringResource(R.string.x_book_detail_preparing),
-                    style = LegadoTheme.typography.bodyMedium,
-                    color = if (state.changeSourceError == null) {
-                        LegadoTheme.colorScheme.onSurface
-                    } else {
-                        LegadoTheme.colorScheme.error
-                    },
-                )
-            }
-        },
-        confirmText = stringResource(android.R.string.ok),
-        onConfirm = if (state.isChangingSource) {
-            null
-        } else {
-            { viewModel.dispatch(BookshelfManageScreenIntent.DismissChangeSourceStatus) }
-        },
-    )
 
     FilePickerSheet(
         show = showFilePickerSheet,
@@ -910,25 +659,6 @@ private fun BookshelfManageScreen(
             showFilePickerSheet = false
             exportDir.launch(null)
         }
-    )
-
-    AppAlertDialog(
-        show = showBatchDownloadConfirmDialog,
-        onDismissRequest = { showBatchDownloadConfirmDialog = false },
-        title = stringResource(R.string.draw),
-        text = stringResource(R.string.sure_cache_book),
-        confirmText = stringResource(android.R.string.ok),
-        onConfirm = {
-            showBatchDownloadConfirmDialog = false
-            viewModel.dispatch(
-                BookshelfManageScreenIntent.DownloadBooks(
-                    bookUrls = selectedBookUrls,
-                    downloadAllChapters = false
-                )
-            )
-        },
-        dismissText = stringResource(android.R.string.cancel),
-        onDismiss = { showBatchDownloadConfirmDialog = false }
     )
 
     AppAlertDialog(
@@ -992,25 +722,6 @@ private fun BookshelfManageScreen(
             showGroupSelectSheet = false
             clearSelection()
         }
-    )
-
-    AppAlertDialog(
-        show = showDownloadAllConfirmDialog,
-        onDismissRequest = { showDownloadAllConfirmDialog = false },
-        title = stringResource(R.string.draw),
-        text = stringResource(R.string.sure_cache_book),
-        confirmText = stringResource(android.R.string.ok),
-        onConfirm = {
-            showDownloadAllConfirmDialog = false
-            viewModel.dispatch(
-                BookshelfManageScreenIntent.StartDownloadForVisibleBooks(
-                    books = state.books,
-                    downloadAllChapters = true
-                )
-            )
-        },
-        dismissText = stringResource(android.R.string.cancel),
-        onDismiss = { showDownloadAllConfirmDialog = false }
     )
 
     AppModalBottomSheet(
@@ -1383,405 +1094,6 @@ private fun BookshelfManageScreen(
             customEpubScopeError = null
         }
     )
-}
-
-@Composable
-private fun BookSourcePickerSheet(
-    show: Boolean,
-    title: String,
-    sources: List<BookSourcePart>,
-    onDismissRequest: () -> Unit,
-    onConfirm: (List<BookSource>) -> Unit,
-) {
-    var searchKey by rememberSaveable(show) { mutableStateOf("") }
-    var selectedSources by remember(show) { mutableStateOf<List<BookSourcePart>>(emptyList()) }
-    val selectedUrls = remember(selectedSources) {
-        selectedSources.mapTo(hashSetOf()) { it.bookSourceUrl }
-    }
-    val selectedListState = rememberLazyListState()
-    val reorderableState = rememberReorderableLazyListState(selectedListState) { from, to ->
-        selectedSources = selectedSources.toMutableList().apply {
-            move(from.index, to.index)
-        }
-    }
-    val filteredSources = remember(sources, searchKey) {
-        if (searchKey.isBlank()) {
-            sources
-        } else {
-            val key = searchKey.trim()
-            sources.filter { source ->
-                source.bookSourceName.contains(key, true) ||
-                        source.bookSourceGroup.orEmpty().contains(key, true) ||
-                        source.bookSourceUrl.contains(key, true)
-            }
-        }
-    }
-    val availableSources = remember(filteredSources, selectedUrls) {
-        filteredSources.filterNot { selectedUrls.contains(it.bookSourceUrl) }
-    }
-
-    AppModalBottomSheet(
-        show = show,
-        onDismissRequest = onDismissRequest,
-        title = title,
-        endAction = {
-            MediumTonalButton(
-                onClick = {
-                    onConfirm(selectedSources.mapNotNull { it.getBookSource() })
-                },
-                icon = Symbols.PlayArrow,
-                contentDescription = stringResource(android.R.string.ok)
-            )
-        }
-    ) {
-        AppTextField(
-            value = searchKey,
-            onValueChange = { searchKey = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = stringResource(R.string.screen),
-            backgroundColor = LegadoTheme.colorScheme.surface,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        if (selectedSources.isNotEmpty()) {
-            AppText(
-                text = stringResource(R.string.x_book_detail_selected_sources),
-                style = LegadoTheme.typography.labelMedium,
-                color = LegadoTheme.colorScheme.primary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyColumn(
-                state = selectedListState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(selectedSources, key = { it.bookSourceUrl }) { source ->
-                    ReorderableSelectionItem(
-                        state = reorderableState,
-                        key = source.bookSourceUrl,
-                        reorderIndex = selectedSources.indexOf(source),
-                        reorderItemCount = selectedSources.size,
-                        onMoveItem = { from, to ->
-                            selectedSources = selectedSources.toMutableList().apply {
-                                move(from, to)
-                            }
-                        },
-                        title = source.bookSourceName,
-                        subtitle = source.bookSourceGroup,
-                        isSelected = true,
-                        containerColor = LegadoTheme.colorScheme.onSheetContent,
-                        onToggleSelection = {
-                            selectedSources = selectedSources.filterNot {
-                                it.bookSourceUrl == source.bookSourceUrl
-                            }
-                        }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-        AppText(
-            text = stringResource(R.string.x_book_detail_available_sources),
-            style = LegadoTheme.typography.labelMedium,
-            color = LegadoTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(availableSources, key = { it.bookSourceUrl }) { source ->
-                SourcePickerItem(
-                    source = source,
-                    isSelected = false,
-                    onClick = {
-                        selectedSources = selectedSources + source
-                    },
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun SourcePickerItem(
-    source: BookSourcePart,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    SelectionItemCard(
-        title = source.bookSourceName,
-        supportingContent = {
-            AppText(
-                text = source.bookSourceGroup.orEmpty().ifBlank { source.bookSourceUrl },
-                style = LegadoTheme.typography.bodySmall,
-                maxLines = 2,
-            )
-        },
-        isSelected = isSelected,
-        onToggleSelection = onClick,
-        containerColor = LegadoTheme.colorScheme.onSheetContent,
-    )
-}
-
-@Composable
-private fun BatchChangePreviewSheet(
-    data: List<BatchChangeSourcePreviewItem>?,
-    onDismissRequest: () -> Unit,
-    onOpenBook: (Book, Boolean) -> Unit,
-    onManualSearch: (Book) -> Unit,
-    onSkip: (String) -> Unit,
-    onMigrate: (String) -> Unit,
-    onAddToShelf: (String) -> Unit,
-    onShowOtherSources: (BatchChangeSourcePreviewItem) -> Unit,
-    onMigrateAll: () -> Unit,
-    onAddAllToShelf: () -> Unit,
-) {
-    AppModalBottomSheet(
-        data = data,
-        onDismissRequest = onDismissRequest,
-        title = stringResource(R.string.x_book_detail_batch_change_preview),
-        startAction = {
-            MediumTonalButton(
-                onClick = onAddAllToShelf,
-                icon = Symbols.Add,
-                contentDescription = stringResource(R.string.add)
-            )
-        },
-        endAction = {
-            MediumTonalButton(
-                onClick = onMigrateAll,
-                icon = Symbols.PlayArrow,
-                contentDescription = stringResource(R.string.confirm)
-            )
-        }
-    ) { items ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 640.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(items, key = { it.oldBook.bookUrl }) { item ->
-                BatchChangePreviewRow(
-                    item = item,
-                    onOpenBook = onOpenBook,
-                    onManualSearch = onManualSearch,
-                    onSkip = onSkip,
-                    onMigrate = onMigrate,
-                    onAddToShelf = onAddToShelf,
-                    onShowOtherSources = onShowOtherSources,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BatchChangePreviewRow(
-    item: BatchChangeSourcePreviewItem,
-    onOpenBook: (Book, Boolean) -> Unit,
-    onManualSearch: (Book) -> Unit,
-    onSkip: (String) -> Unit,
-    onMigrate: (String) -> Unit,
-    onAddToShelf: (String) -> Unit,
-    onShowOtherSources: (BatchChangeSourcePreviewItem) -> Unit,
-) {
-    val candidate = item.selectedCandidate
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = LegadoTheme.colorScheme.onSheetContent,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                PreviewBookInfo(
-                    title = stringResource(R.string.x_book_detail_original_book),
-                    book = item.oldBook,
-                    chapterCount = item.oldBook.totalChapterNum,
-                    onClick = { onOpenBook(item.oldBook, true) },
-                    modifier = Modifier.weight(1f),
-                )
-                PreviewBookInfo(
-                    title = if (item.status == BatchChangeSourcePreviewStatus.Skipped) {
-                        statusText(item.status)
-                    } else {
-                        candidate?.source?.bookSourceName ?: statusText(item.status)
-                    },
-                    book = if (item.status == BatchChangeSourcePreviewStatus.Skipped) {
-                        null
-                    } else {
-                        candidate?.book
-                    },
-                    chapterCount = if (item.status == BatchChangeSourcePreviewStatus.Skipped) {
-                        null
-                    } else {
-                        candidate?.chapterCount
-                    },
-                    onClick = {
-                        candidate?.book?.let { onOpenBook(it, false) }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                SmallTonalButton(
-                    onClick = { onManualSearch(item.oldBook) },
-                    icon = Symbols.Search,
-                    contentDescription = stringResource(R.string.search)
-                )
-                SmallTonalButton(
-                    onClick = { onSkip(item.oldBook.bookUrl) },
-                    icon = Symbols.Clear,
-                    text = stringResource(R.string.x_book_detail_skip)
-                )
-                SmallTonalButton(
-                    onClick = { onMigrate(item.oldBook.bookUrl) },
-                    icon = Symbols.PlayArrow,
-                    text = stringResource(R.string.x_book_detail_migrate)
-                )
-                SmallTonalButton(
-                    onClick = { onAddToShelf(item.oldBook.bookUrl) },
-                    icon = Symbols.Add,
-                    text = stringResource(R.string.x_book_detail_add)
-                )
-                if (item.candidates.size > 1) {
-                    SmallTonalButton(
-                        onClick = { onShowOtherSources(item) },
-                        icon = Symbols.Info,
-                        text = stringResource(R.string.x_book_detail_view_other_sources)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewBookInfo(
-    title: String,
-    book: Book?,
-    chapterCount: Int?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.clickable(enabled = book != null, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (book != null) {
-            CoilBookCover(
-                name = book.name,
-                author = book.author,
-                path = book.getDisplayCover(),
-                sourceOrigin = book.origin,
-                // 书架管理类页面本地优先，不重复跑书源脚本
-                bookUrl = book.bookUrl,
-                preferCache = true,
-                modifier = Modifier.width(54.dp),
-            )
-            AppText(
-                text = book.name,
-                style = LegadoTheme.typography.labelMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            AppText(
-                text = stringResource(
-                    R.string.x_book_detail_book_chapter_count,
-                    book.getRealAuthor(),
-                    chapterCount ?: 0
-                ),
-                style = LegadoTheme.typography.labelSmall,
-                color = LegadoTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        } else {
-            Spacer(modifier = Modifier.size(54.dp))
-            AppText(
-                text = title,
-                style = LegadoTheme.typography.labelMedium,
-                color = LegadoTheme.colorScheme.error
-            )
-        }
-    }
-}
-
-@Composable
-private fun OtherSourceOptionsSheet(
-    item: BatchChangeSourcePreviewItem?,
-    onDismissRequest: () -> Unit,
-    onSelect: (String, Int) -> Unit,
-    onOpenBook: (Book) -> Unit,
-) {
-    AppModalBottomSheet(
-        data = item,
-        onDismissRequest = onDismissRequest,
-        title = stringResource(R.string.x_book_detail_other_sources),
-    ) { currentItem ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(currentItem.candidates.indices.toList(), key = { it }) { index ->
-                val candidate = currentItem.candidates[index]
-                SelectionItemCard(
-                    title = candidate.source.bookSourceName,
-                    subtitle = stringResource(
-                        R.string.x_book_detail_book_chapter_count,
-                        candidate.book.name,
-                        candidate.chapterCount
-                    ),
-                    supportingContent = {
-                        AppText(
-                            text = candidate.book.getRealAuthor(),
-                            style = LegadoTheme.typography.bodySmall,
-                        )
-                    },
-                    isSelected = index == currentItem.selectedCandidateIndex,
-                    onToggleSelection = { onSelect(currentItem.oldBook.bookUrl, index) },
-                    trailingAction = {
-                        SmallTonalButton(
-                            onClick = { onOpenBook(candidate.book) },
-                            icon = Symbols.Info,
-                            contentDescription = stringResource(R.string.details),
-                        )
-                    },
-                    containerColor = LegadoTheme.colorScheme.onSheetContent,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun statusText(status: BatchChangeSourcePreviewStatus): String {
-    return when (status) {
-        BatchChangeSourcePreviewStatus.Matched -> stringResource(R.string.x_book_detail_matched)
-        BatchChangeSourcePreviewStatus.NotFound -> stringResource(R.string.x_book_detail_not_found)
-        BatchChangeSourcePreviewStatus.Skipped -> stringResource(R.string.x_book_detail_skip)
-    }
 }
 
 private fun startExport(

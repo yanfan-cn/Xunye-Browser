@@ -1,4 +1,4 @@
-﻿package io.legado.app.ui.widget.components
+package io.legado.app.ui.widget.components
 
 import io.legado.app.ui.widget.components.icon.SymbolIcon
 import io.legado.app.ui.widget.components.icon.Symbols
