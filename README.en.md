@@ -10,7 +10,6 @@
 
 Xunye is an Android **browser + reader**: open web pages inside the app, strip away the noise with one tap and read novels, articles with images, or comics in Reader mode, and play sniffed videos natively with Video capsule. It also supports page and Reader mode translation plus a configurable AI assistant. Bookmarks, history, downloads, and your reading list stay on your device by default, with optional WebDAV or local backup.
 
-- **Repository**: https://github.com/yanfan-cn/xunye
 - **ABI**: arm64-v8a only
 - **System requirements**
   - **Aloha build** (bundled Chromium 150): **Android 10+** (API 29).
