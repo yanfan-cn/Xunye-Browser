@@ -57,6 +57,7 @@ object BrowserIncognitoStorageJs {
       }
     };
     Object.defineProperty(api, 'length', {
+      configurable: true,
       get: function () { return keys().length; }
     });
     var store = api;
@@ -65,7 +66,8 @@ object BrowserIncognitoStorageJs {
         get: function (t, p) {
           if (p === 'length') return keys().length;
           if (typeof p === 'string' && Object.prototype.hasOwnProperty.call(t, p)) return t[p];
-          if (typeof p === 'string' && p in Object.prototype) return undefined;
+          if (p === Symbol.toStringTag) return 'Storage';
+          if (typeof p === 'string' && p in Object.prototype && read(p) === null) return t[p];
           if (typeof p === 'string') {
             var v = read(p);
             return v === null ? undefined : v;
@@ -77,7 +79,7 @@ object BrowserIncognitoStorageJs {
             write(p, v);
             return true;
           }
-          t[p] = v;
+          if (typeof p === 'string') write(p, v);
           return true;
         },
         deleteProperty: function (t, p) {
@@ -106,7 +108,7 @@ object BrowserIncognitoStorageJs {
         get: function () { return store; }
       });
     } catch (e) {
-      window.localStorage = store;
+      // Never assign to the underlying persistent store.
     }
   } catch (e) {}
 })();

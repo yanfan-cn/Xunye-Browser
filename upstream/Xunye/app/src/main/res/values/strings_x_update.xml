@@ -1,0 +1,12 @@
+<resources>
+    <string name="x_toolbox_home">Long press the toolbox to go home</string>
+    <string name="x_repository">Github repository</string>
+    <string name="x_update_sources">Get the latest version of Xunye</string>
+    <string name="x_feijipan">Feijipan</string>
+    <string name="x_page_failed">Page failed to load</string>
+    <string name="x_reload_page">Reload</string>
+    <string name="x_social_x">X</string>
+    <string name="x_mega_cloud">Mega cloud</string>
+    <string name="x_github_release">Github release</string>
+    <string name="x_sourceforge">Sourceforge</string>
+</resources>

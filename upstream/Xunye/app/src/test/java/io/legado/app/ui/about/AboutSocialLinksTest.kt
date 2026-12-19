@@ -10,18 +10,15 @@ class AboutSocialLinksTest {
     @Test
     fun orderIsFixed() {
         assertEquals(
-            listOf("Douyin", "Xiaohongshu", "Coolapk", "Bilibili"),
+            listOf("Douyin", "Xiaohongshu", "Coolapk", "Bilibili", "X"),
             AboutSocialPlatform.entries.map { it.name },
         )
     }
 
     @Test
     fun profileIdsMatchTheConfirmedLinks() {
-        assertEquals(
-            "snssdk1128://user/profile/" +
-                "MS4wLjABAAAA7GN77MEcXZP95eNhxvgaoNkweZeOufgegd_34lIC1Y6vLnb1lLaVRIuUxKq31YIy",
-            AboutSocialPlatform.Douyin.appUri,
-        )
+        assertEquals("https://v.douyin.com/Fof7TwOPMzc/", AboutSocialPlatform.Douyin.webUrl)
+        assertEquals("https://x.com/Cjiuzang", AboutSocialPlatform.X.webUrl)
         assertEquals(
             "xhsdiscover://user/68c0d554000000001900c9bf",
             AboutSocialPlatform.Xiaohongshu.appUri,
@@ -34,7 +31,8 @@ class AboutSocialLinksTest {
     fun webFallbacksAreHttpsAndNonEmpty() {
         AboutSocialPlatform.entries.forEach { platform ->
             assertTrue(platform.webUrl.startsWith("https://"))
-            assertTrue(platform.appUri.isNotBlank())
+            val internal = platform == AboutSocialPlatform.Douyin || platform == AboutSocialPlatform.X
+            assertEquals(internal, platform.appUri.isEmpty())
             assertTrue(platform.labelRes != 0)
             assertTrue(platform.iconRes != 0)
         }

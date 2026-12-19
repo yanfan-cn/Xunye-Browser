@@ -91,6 +91,7 @@ import io.legado.app.browser.engine.BrowserOpenBridge
 import io.legado.app.browser.engine.BrowserShieldPrefs
 import io.legado.app.browser.engine.BrowserTabManager
 import io.legado.app.browser.engine.BrowserToolboxPrefs
+import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.browser.engine.BrowserUa
 import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.ui.book.read.sheet.EyeProtectionConfigSheet
@@ -179,7 +180,7 @@ fun TabletBrowserShell(
     }
 
     // SPEC-055/080: full-screen tabs hide tablet browser chrome.
-    val showBrowserChrome = chromeVisible && sidePanel != TabletSidePanel.Tabs
+    val showBrowserChrome = chromeVisible
     // Tab strip 40dp + function bar TopBarHeight — for toolbox offset under overlay chrome.
     val overlayChromeBodyHeight = 40.dp + BrowserUiTokens.TopBarHeight
     val useOverlayChrome = !pinChromeInLayout
@@ -456,29 +457,12 @@ fun TabletBrowserShell(
                     }
                 }
             }
-            // SPEC-293: no transition for the tabs page — even layout-offset slides of the
-            // full thumbnail grid were still janky on tablet. Instant switch like the old UI.
-            if (sidePanel == TabletSidePanel.Tabs) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(scheme.surface)
-                        .clickable(enabled = false) {},
-                ) {
-                    BrowserTabsScreen(
-                        onBack = { onSidePanelChange(TabletSidePanel.None) },
-                        onOpenActiveTab = { onSidePanelChange(TabletSidePanel.None) },
-                        // SPEC-210: shell already applied statusBarsPadding.
-                        applyStatusBarInsets = false,
-                    )
-                }
-            }
             // SPEC-080/306: system back closes any side panel / tabs overlay (stay in app).
             // Registered after `content()` and the panels on purpose: BackHandler priority is
             // registration order, and the web session (SPEC-139) registers its own handler
             // inside `content()`. Declaring this earlier let the session swallow the gesture
             // (invisible page goBack, then NTP on the second press).
-            BackHandler(enabled = sidePanel != TabletSidePanel.None) {
+            BackHandler(enabled = sidePanel != TabletSidePanel.None && sidePanel != TabletSidePanel.Tabs) {
                 onSidePanelChange(TabletSidePanel.None)
             }
         }
@@ -588,6 +572,18 @@ fun TabletBrowserShell(
             }
         }
     }
+
+    // Cover the chrome without resizing the browser beneath the animation.
+    if (sidePanel == TabletSidePanel.Tabs) {
+        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            BrowserTabsScreen(
+                onBack = { onSidePanelChange(TabletSidePanel.None) },
+                onOpenActiveTab = { onSidePanelChange(TabletSidePanel.None) },
+                applyStatusBarInsets = false,
+            )
+        }
+    }
+
 
     BrowserTextZoomSheet(
         show = showTextZoomSheet,
@@ -806,10 +802,14 @@ private fun TabletToolboxFloatingCard(
         ) {
             val availableHeight = maxHeight
             // SPEC-289: same physical width in portrait/landscape (40% of the long edge).
-            val panelWidth = TabletBrowserLayout.tabletPanelWidthDp(
-                screenWidthDp = configuration.screenWidthDp,
-                screenHeightDp = configuration.screenHeightDp,
-            ).coerceAtMost(maxWidth)
+            val panelWidth = if (BrowserFormFactor.isFoldable(context)) {
+                ((maxWidth + 16.dp) / 2).coerceAtMost(maxWidth)
+            } else {
+                TabletBrowserLayout.tabletPanelWidthDp(
+                    screenWidthDp = configuration.screenWidthDp,
+                    screenHeightDp = configuration.screenHeightDp,
+                ).coerceAtMost(maxWidth)
+            }
             Column(
                 Modifier
                     .width(panelWidth)

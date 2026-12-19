@@ -8,6 +8,9 @@ import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.InputDevice
 import io.legado.app.browser.engine.BrowserFormFactor
+import io.legado.app.browser.engine.BrowserChromePrefs
+import io.legado.app.browser.engine.BrowserSessionHolder
+import io.legado.app.browser.engine.BrowserUa
 import io.legado.app.browser.engine.BrowserKernelCompat
 import io.legado.app.browser.engine.BrowserTabManager
 import android.view.KeyEvent
@@ -310,10 +313,13 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
     internal var activeReadBookInputHandler: ReadBookInputHandler? = null
     override var activeMangaKeyHandler: ((Int) -> Boolean)? = null
 
+    private var tabletDisplay = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         shouldApplyDefaultToRead = savedInstanceState == null
         super.onCreate(savedInstanceState)
+        tabletDisplay = BrowserFormFactor.isTablet(resources.configuration)
 
         // SPEC-123 diag: capture extra Chromium switches via
         // `am start ... --es xunye_switches "--switch=a,--switch-b"`, applied next start.
@@ -398,7 +404,24 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        val tablet = BrowserFormFactor.isTablet(newConfig)
+        val changedDisplay = tablet != tabletDisplay && !isInMultiWindowMode
+        if (!isInMultiWindowMode) tabletDisplay = tablet
+        if (changedDisplay) {
+            BrowserFormFactor.observeDisplaySwitch()
+            // Follow the screen profile again after a manual UA choice on the other display.
+            BrowserChromePrefs(this).uaMode = null
+        }
         super.onConfigurationChanged(newConfig)
+        if (changedDisplay) {
+            val tab = BrowserTabManager.activeTab()
+            if (tab != null && BrowserTabManager.isWebSessionShowing(tab)) {
+                BrowserSessionHolder.activeHostFor(tab.id)?.let { host ->
+                    host.applyUserAgent(if (tablet) BrowserUa.Mode.Desktop else BrowserUa.Mode.Mobile)
+                    host.reload()
+                }
+            }
+        }
         // SPEC-166: shortcut bitmaps follow the system light/dark switch.
         window.decorView.post {
             runCatching { io.legado.app.api.ShortCuts.buildShortCuts(applicationContext) }

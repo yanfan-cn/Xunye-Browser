@@ -7,6 +7,7 @@ import io.legado.app.feature.reader.core.model.ReaderEmphasisUnderline
 import io.legado.app.feature.reader.platform.ReaderAndroidPaintFactory
 import io.legado.app.feature.reader.platform.ReaderAndroidPaginationStyle
 import io.legado.app.feature.reader.core.source.ReaderTitleSegmentation
+import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.browser.reader.WebArticleBookFactory
 import io.legado.app.feature.reader.core.layout.ReaderColumnMode
 import io.legado.app.feature.reader.core.layout.ReaderPageUnderline
@@ -15,7 +16,6 @@ import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.help.book.isImage
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.browser.TabletBrowserLayout
-import io.legado.app.utils.isPad
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import io.legado.app.help.config.ReadBookConfig
@@ -60,18 +60,10 @@ object LegacyReaderPaginationStyleFactory : KoinComponent {
         val bodyPaint = ReaderAndroidPaintFactory.createTextPaint(bodyStyle).apply { this.letterSpacing = letterSpacing }
         val titlePaint = ReaderAndroidPaintFactory.createTextPaint(titleStyle).apply { this.letterSpacing = letterSpacing }
         val book = ReadBook.book
-        val isBrowserEphemeral = book != null && (
-            book.origin == WebArticleBookFactory.ORIGIN ||
-                book.bookUrl.startsWith("browsesth-novel://")
-            )
-        val preferredColumn = ReaderColumnMode.fromPreference(settings.doubleHorizontalPage)
-        // SPEC-060: ephemeral mixed/novel at least landscape dual-page capable.
-        val columnMode = if (isBrowserEphemeral && preferredColumn == ReaderColumnMode.SINGLE) {
-            ReaderColumnMode.LANDSCAPE
-        } else {
-            preferredColumn
-        }
-        val isTablet = appCtx.isPad
+        val isWebReader = book?.origin == WebArticleBookFactory.ORIGIN ||
+            book?.bookUrl?.startsWith("browsesth-novel://") == true
+        val columnMode = ReaderColumnMode.fromPreference(settings.doubleHorizontalPage, isWebReader)
+        val isTablet = BrowserFormFactor.isTablet(appCtx)
         // SPEC-095: scroll anim ⇒ continuousScroll always (do not require SINGLE).
         // ReaderColumnMode.columnCount already disables LANDSCAPE dual-page when isScroll.
         val isScroll = ReadBook.pageAnim() == 3

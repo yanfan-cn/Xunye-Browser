@@ -19,8 +19,10 @@ object BrowserOpenBridge {
     val pendingLocalHtml: StateFlow<LocalHtml?> = _pendingLocalHtml.asStateFlow()
 
     /** Armed for the active session to load via loadDataWithBaseURL. */
-    private val _armedLocalHtml = MutableStateFlow<LocalHtml?>(null)
-    val armedLocalHtml: StateFlow<LocalHtml?> = _armedLocalHtml.asStateFlow()
+    data class ArmedLocalHtml(val tabId: String, val page: LocalHtml)
+
+    private val _armedLocalHtml = MutableStateFlow<ArmedLocalHtml?>(null)
+    val armedLocalHtml: StateFlow<ArmedLocalHtml?> = _armedLocalHtml.asStateFlow()
 
     fun offer(url: String) {
         val clean = url.trim()
@@ -45,11 +47,10 @@ object BrowserOpenBridge {
         _pendingLocalHtml.value = null
     }
 
-    fun armLocalHtml(open: LocalHtml) {
-        _armedLocalHtml.value = open
+    fun armLocalHtml(tabId: String, open: LocalHtml) {
+        _armedLocalHtml.value = ArmedLocalHtml(tabId, open)
     }
 
-    fun consumeArmedLocalHtml() {
-        _armedLocalHtml.value = null
-    }
+    fun consumeArmedLocalHtml(armed: ArmedLocalHtml): Boolean =
+        _armedLocalHtml.compareAndSet(armed, null)
 }

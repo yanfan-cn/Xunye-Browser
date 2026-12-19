@@ -34,6 +34,7 @@ sealed class PrefClickEvent {
     object OpenHighlightTagRule : PrefClickEvent()
     /** SPEC-205: 原阅读列表「添加本地」→ 我的「文件管理」。 */
     object OpenLocalImport : PrefClickEvent()
+    object OpenUpdate : PrefClickEvent()
     object OpenAbout : PrefClickEvent()
     object ToggleWebService : PrefClickEvent()
     object ExitApp : PrefClickEvent()

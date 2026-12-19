@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +65,7 @@ import io.legado.app.ui.browser.BrowserNtpScreen
 import io.legado.app.ui.browser.BrowserSessionActions
 import io.legado.app.ui.browser.BrowserSessionScreen
 import io.legado.app.ui.browser.BrowserTabsScreen
+import io.legado.app.ui.browser.HomeTabPreview
 import io.legado.app.ui.browser.BrowserTheme
 import io.legado.app.ui.browser.TabletBrowserLayout
 import io.legado.app.ui.browser.TabletBrowserShell
@@ -91,12 +93,12 @@ fun BrowserHomeTabScreen(
     onOpenBook: (Book) -> Unit,
     onSessionActiveChange: (Boolean) -> Unit = {},
     onPhoneSearchActiveChange: (Boolean) -> Unit = {},
+    onPhoneTabsVisibleChange: (Boolean) -> Unit = {},
     onOpenBrowserSettings: () -> Unit = {},
     onOpenBookmarks: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenClearBrowsingData: () -> Unit = {},
-    onOpenTabs: () -> Unit = {},
     onOpenReader: (bookUrl: String) -> Unit = {},
     onOpenMangaReader: (bookUrl: String) -> Unit = {},
     /** SPEC-238: 平板侧栏阅读书签 → 阅读器定位书签章节（区别于 onOpenBook→详情页）。 */
@@ -116,12 +118,12 @@ fun BrowserHomeTabScreen(
             onOpenBook = onOpenBook,
             onSessionActiveChange = onSessionActiveChange,
             onPhoneSearchActiveChange = onPhoneSearchActiveChange,
+            onPhoneTabsVisibleChange = onPhoneTabsVisibleChange,
             onOpenBrowserSettings = onOpenBrowserSettings,
             onOpenBookmarks = onOpenBookmarks,
             onOpenDownloads = onOpenDownloads,
             onOpenHistory = onOpenHistory,
             onOpenClearBrowsingData = onOpenClearBrowsingData,
-            onOpenTabs = onOpenTabs,
             onOpenReader = onOpenReader,
             onOpenMangaReader = onOpenMangaReader,
             onOpenReadingBookmark = onOpenReadingBookmark,
@@ -140,12 +142,12 @@ private fun BrowserHomeTabBody(
     onOpenBook: (Book) -> Unit,
     onSessionActiveChange: (Boolean) -> Unit,
     onPhoneSearchActiveChange: (Boolean) -> Unit,
+    onPhoneTabsVisibleChange: (Boolean) -> Unit,
     onOpenBrowserSettings: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenClearBrowsingData: () -> Unit,
-    onOpenTabs: () -> Unit,
     onOpenReader: (bookUrl: String) -> Unit,
     onOpenMangaReader: (bookUrl: String) -> Unit,
     onOpenReadingBookmark: (Book) -> Unit,
@@ -167,20 +169,20 @@ private fun BrowserHomeTabBody(
     val pendingOpen by BrowserOpenBridge.pendingUrl.collectAsStateWithLifecycle()
     LaunchedEffect(pendingOpen) {
         val url = pendingOpen ?: return@LaunchedEffect
-        BrowserTabManager.openUrlInActive(url)
         BrowserOpenBridge.consume()
+        BrowserTabManager.openUserUrl(url)
     }
     val pendingLocalHtml by BrowserOpenBridge.pendingLocalHtml.collectAsStateWithLifecycle()
     LaunchedEffect(pendingLocalHtml) {
         val open = pendingLocalHtml ?: return@LaunchedEffect
         BrowserOpenBridge.consumeLocalHtml()
-        BrowserOpenBridge.armLocalHtml(open)
-        BrowserTabManager.openUrlInActive(
+        val tabId = BrowserTabManager.openUserUrl(
             open.baseUrl.takeIf { it.startsWith("http") } ?: "about:blank",
             omniboxLabel = open.title.ifBlank {
                 context.getString(R.string.x_settings_saved_page)
             },
         )
+        BrowserOpenBridge.armLocalHtml(tabId, open)
     }
 
     // SPEC-094: showHome keeps url/title for tab restore while showing NTP.
@@ -295,13 +297,13 @@ private fun BrowserHomeTabBody(
             onOpenBookmarks = onOpenBookmarks,
             onOpenDownloads = onOpenDownloads,
             onOpenHistory = onOpenHistory,
-            onOpenTabs = onOpenTabs,
             onOpenReader = onOpenReader,
             onOpenMangaReader = onOpenMangaReader,
             onOpenAiChat = onOpenAiChat,
             sessionKey = active?.id,
             onSessionExitFinished = onSessionExitFinished,
             onPhoneSearchActiveChange = onPhoneSearchActiveChange,
+            onPhoneTabsVisibleChange = onPhoneTabsVisibleChange,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
         )
@@ -313,6 +315,11 @@ private fun BrowserHomeTabBody(
     }
     LaunchedEffect(tabletChromeVisible) {
         onTabletChromeVisibleChange(tabletChromeVisible)
+    }
+    val homePreview = remember { HomeTabPreview() }
+    val hostWindow = context.findActivityOrNull()?.window
+    val openTabletTabs = {
+        homePreview.open(hostWindow) { sidePanel = TabletSidePanel.Tabs }
     }
     TabletBrowserShell(
         address = address,
@@ -383,7 +390,7 @@ private fun BrowserHomeTabBody(
                     io.legado.app.browser.engine.BrowserNtpPrefs(context).searchEngine(),
                 )
                 if (url.isNotEmpty()) {
-                    // SPEC-219: always openUrlInActive — stale sessionActions.loadUrl on NTP
+                    // Use the tab manager because a stale sessionActions.loadUrl on NTP
                     // can no-op after park/destroy and skip the ?: fallback.
                     BrowserTabManager.openUserUrl(url, omniboxLabel = raw)
                 }
@@ -405,7 +412,7 @@ private fun BrowserHomeTabBody(
                 !chromePrefs.autoHideTopBar
         },
         sidePanel = sidePanel,
-        onSidePanelChange = { sidePanel = it },
+        onSidePanelChange = { if (it == TabletSidePanel.Tabs) openTabletTabs() else sidePanel = it },
         onOpenUrl = { BrowserTabManager.openUserUrl(it) },
         // SPEC-238: 侧栏阅读书签 → 阅读器（onOpenBook 已被书籍详情语义占用）。
         onOpenBook = onOpenReadingBookmark,
@@ -422,27 +429,30 @@ private fun BrowserHomeTabBody(
         Box(Modifier.fillMaxSize()) {
         BrowserNtpSessionSwitch(
             showNtp = showNtp,
+            tabsCovering = sidePanel == TabletSidePanel.Tabs,
             onSessionExitFinished = onSessionExitFinished,
             ntp = {
-                BrowserNtpScreen(
-                    incognito = active?.incognito == true,
-                    onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
-                    onOpenUrl = { openUrl, inIncognito, label ->
-                        BrowserTabManager.openUserUrl(
-                            openUrl,
-                            incognito = inIncognito,
-                            omniboxLabel = label,
-                        )
-                    },
-                    onOpenBook = onOpenBook,
-                    onOpenHistory = { sidePanel = TabletSidePanel.History },
-                    onOpenBookmarks = { sidePanel = TabletSidePanel.Bookmarks },
-                    onOpenTabs = { sidePanel = TabletSidePanel.Tabs },
-                    onOpenAiChat = onOpenAiChat,
-                    tabletLayout = true,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
+                Box(Modifier.fillMaxSize().onGloballyPositioned { homePreview.coordinates = it }) {
+                    BrowserNtpScreen(
+                        incognito = active?.incognito == true,
+                        onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
+                        onOpenUrl = { openUrl, inIncognito, label ->
+                            BrowserTabManager.openUserUrl(
+                                openUrl,
+                                incognito = inIncognito,
+                                omniboxLabel = label,
+                            )
+                        },
+                        onOpenBook = onOpenBook,
+                        onOpenHistory = { sidePanel = TabletSidePanel.History },
+                        onOpenBookmarks = { sidePanel = TabletSidePanel.Bookmarks },
+                        onOpenTabs = openTabletTabs,
+                        onOpenAiChat = onOpenAiChat,
+                        tabletLayout = true,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                }
             },
             session = {
                 val tab = active
@@ -461,7 +471,7 @@ private fun BrowserHomeTabBody(
                     onOpenBookmarks = { sidePanel = TabletSidePanel.Bookmarks },
                     onOpenDownloads = onOpenDownloads,
                     onOpenHistory = { sidePanel = TabletSidePanel.History },
-                    onOpenTabs = { sidePanel = TabletSidePanel.Tabs },
+                    onOpenTabs = openTabletTabs,
                     onOpenReader = { openEmbeddedReader(TabletEmbeddedReaderKind.Novel, it) },
                     onOpenMangaReader = { openEmbeddedReader(TabletEmbeddedReaderKind.Manga, it) },
                     onPageMeta = { pageUrl, title ->
@@ -611,6 +621,7 @@ private fun EmbeddedReaderSlide(
 @Composable
 private fun BrowserNtpSessionSwitch(
     showNtp: Boolean,
+    tabsCovering: Boolean,
     onSessionExitFinished: () -> Unit = {},
     ntp: @Composable () -> Unit,
     session: @Composable () -> Unit,
@@ -656,8 +667,10 @@ private fun BrowserNtpSessionSwitch(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(1f),
-            enter = slideInHorizontally(animationSpec = spec) { fullWidth -> fullWidth },
-            exit = slideOutHorizontally(animationSpec = spec) { fullWidth -> fullWidth },
+            enter = if (tabsCovering) EnterTransition.None
+                else slideInHorizontally(animationSpec = spec) { it },
+            exit = if (tabsCovering) ExitTransition.None
+                else slideOutHorizontally(animationSpec = spec) { it },
         ) {
             session()
         }
@@ -677,18 +690,16 @@ private fun PhoneBrowserHome(
     onOpenBookmarks: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenTabs: () -> Unit,
     onOpenReader: (bookUrl: String) -> Unit,
     onOpenMangaReader: (bookUrl: String) -> Unit,
     onOpenAiChat: () -> Unit = {},
     sessionKey: String?,
     onSessionExitFinished: () -> Unit,
     onPhoneSearchActiveChange: (Boolean) -> Unit,
+    onPhoneTabsVisibleChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    // SPEC-170: landscape tabs = tablet-like overlay; portrait keeps route navigation.
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // SPEC-316: 「主页横屏显示」默认关闭——关闭时手机主页锁定竖屏，打开时才随系统旋转。
     val context = LocalContext.current
     val activity = remember(context) { context.findActivityOrNull() }
@@ -706,40 +717,49 @@ private fun PhoneBrowserHome(
             activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
-    val useOverlayTabs = TabletBrowserLayout.phoneUsesTabletLikePanels(landscape)
     var showTabsOverlay by remember { mutableStateOf(false) }
-    LaunchedEffect(useOverlayTabs) {
-        if (!useOverlayTabs) showTabsOverlay = false
+    val homePreview = remember { HomeTabPreview() }
+    val notifyTabsVisible by rememberUpdatedState(onPhoneTabsVisibleChange)
+    DisposableEffect(Unit) { onDispose { notifyTabsVisible(false) } }
+    fun hideTabs() {
+        showTabsOverlay = false
+        notifyTabsVisible(false)
     }
-    val openTabs: () -> Unit = {
-        if (useOverlayTabs) showTabsOverlay = true else onOpenTabs()
+    val openTabs = {
+        homePreview.open(activity?.window) {
+            showTabsOverlay = true
+            notifyTabsVisible(true)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
         BrowserNtpSessionSwitch(
             showNtp = showNtp,
+            tabsCovering = showTabsOverlay,
             onSessionExitFinished = onSessionExitFinished,
             ntp = {
-                BrowserNtpScreen(
-                    incognito = incognito,
-                    onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
-                    onOpenUrl = { openUrl, inIncognito, label ->
-                        BrowserTabManager.openUserUrl(
-                            openUrl,
-                            incognito = inIncognito,
-                            omniboxLabel = label,
-                        )
-                    },
-                    onOpenBook = onOpenBook,
-                    onOpenHistory = onOpenHistory,
-                    onOpenBookmarks = onOpenBookmarks,
-                    onOpenTabs = openTabs,
-                    onOpenAiChat = onOpenAiChat,
-                    tabletLayout = false,
-                    onPhoneSearchActiveChange = onPhoneSearchActiveChange,
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
+                Box(Modifier.fillMaxSize().onGloballyPositioned { homePreview.coordinates = it }) {
+                    BrowserNtpScreen(
+                        incognito = incognito,
+                        onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
+                        onOpenUrl = { openUrl, inIncognito, label ->
+                            BrowserTabManager.openUserUrl(
+                                openUrl,
+                                incognito = inIncognito,
+                                omniboxLabel = label,
+                            )
+                        },
+                        onOpenBook = onOpenBook,
+                        onOpenHistory = onOpenHistory,
+                        onOpenBookmarks = onOpenBookmarks,
+                        onOpenTabs = openTabs,
+                        onOpenAiChat = onOpenAiChat,
+                        tabletLayout = false,
+                        onPhoneSearchActiveChange = onPhoneSearchActiveChange,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                }
             },
             session = {
                 val url = activeUrl
@@ -780,18 +800,15 @@ private fun PhoneBrowserHome(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(8f)
-                    .background(LegadoTheme.colorScheme.surface)
                     .clickable(enabled = false) {},
             ) {
                 BrowserTabsScreen(
-                    onBack = { showTabsOverlay = false },
-                    onOpenActiveTab = { showTabsOverlay = false },
+                    onBack = ::hideTabs,
+                    onOpenActiveTab = ::hideTabs,
                 )
             }
         }
-        // SPEC-306: register after the session/overlay so this handler wins over the
-        // web session's back (registration order = BackHandler priority).
-        BackHandler(enabled = showTabsOverlay) { showTabsOverlay = false }
+        // BrowserTabsScreen handles back after the session, including its exit animation.
     }
 }
 

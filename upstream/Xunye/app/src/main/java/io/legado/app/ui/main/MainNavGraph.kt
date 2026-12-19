@@ -448,10 +448,6 @@ fun MainActivity.mainEntryProvider(
                     )
                 )
             },
-            onNavigateToBrowserTabs = {
-                // SPEC-078: same as 9.1 鈥?navigate directly (no pause/suppress).
-                onNavigateToRoute(MainRouteBrowserTabs)
-            },
             onNavigateToBrowserReader = { bookUrl ->
                 // SPEC-119: keep web reading books on shelf (宸茶); do not delete on exit.
                 startActivity(
@@ -558,6 +554,7 @@ fun MainActivity.mainEntryProvider(
             onNavigateToHighlightTagRule = {
                 onNavigateToRoute(MainRouteHighlightTagRule)
             },
+            onNavigateToUpdate = { onNavigateToRoute(MainRouteUpdate) },
             onNavigateToAbout = {
                 onNavigateToRoute(MainRouteAbout)
             },
@@ -643,7 +640,8 @@ fun MainActivity.mainEntryProvider(
     }
 
     entry<MainRouteBrowserTabs>(
-        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
+        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }) +
+            metadata { put(TabSnapshotKey, Unit) },
     ) {
         io.legado.app.ui.browser.BrowserTabsScreen(
             onBack = { onNavigateBack() },
@@ -1106,6 +1104,16 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
+    entry<MainRouteUpdate>(
+        metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
+    ) {
+        UpdateScreen(onBack = { onNavigateBack() }) { url ->
+            io.legado.app.browser.engine.BrowserTabManager.openUserUrl(url)
+            MainShortcutBus.offer(MainShortcutBus.Event.BrowserHome)
+            onNavigateToRoute(MainRouteHome)
+        }
+    }
+
     entry<MainRouteAbout>(
         metadata = browserSlideOverlayMetadata(onBack = { onNavigateBack() }),
     ) {
@@ -1114,9 +1122,9 @@ fun MainActivity.mainEntryProvider(
         LaunchedEffect(viewModel) {
             viewModel.effects.collectLatest { effect ->
                 when (effect) {
-                    // SPEC-124/221: open in active Xunye tab, go Home route, switch pager to 浏览器.
+                    // SPEC-124/221: open in Xunye, go Home route, switch pager to 浏览器.
                     is AboutEffect.OpenUrl -> {
-                        io.legado.app.browser.engine.BrowserTabManager.openUrlInActive(effect.url)
+                        io.legado.app.browser.engine.BrowserTabManager.openUserUrl(effect.url)
                         io.legado.app.ui.main.MainShortcutBus.offer(
                             io.legado.app.ui.main.MainShortcutBus.Event.BrowserHome,
                         )
@@ -1135,7 +1143,7 @@ fun MainActivity.mainEntryProvider(
                                 context.getString(R.string.about_social_open_failed)
                             }
                             context.toastOnUi(message)
-                            io.legado.app.browser.engine.BrowserTabManager.openUrlInActive(
+                            io.legado.app.browser.engine.BrowserTabManager.openUserUrl(
                                 platform.webUrl,
                             )
                             io.legado.app.ui.main.MainShortcutBus.offer(

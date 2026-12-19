@@ -178,17 +178,10 @@ fun BookCoverImage(
 
     // SPEC-194: 网络封面加载失败也回落配色封面（操作者 2026-10-28 重申：
     // 网页/本地书籍无图可提取时一律配色封面，含阅读列表卡/页与阅读记录）。
-    val failurePalette = remember(finalPath) {
+    val failurePalette = if (onlineCoverLoadFailed) remember(finalPath, name, author, bookUrl) {
         val seed = name ?: author ?: bookUrl
         if (seed != null) CoverPaletteStore.pickForSeed(context, seed) else null
-    }
-
-    LaunchedEffect(finalPath) {
-        if (finalPath == null) {
-            isOnlineCoverLoaded = false
-            onlineCoverLoadFailed = false
-        }
-    }
+    } else null
 
     val isUsingDefaultCover = finalPath == null || onlineCoverLoadFailed
     val showLoadingDefault = sharedCoverKey == null && !isOnlineCoverLoaded
@@ -251,21 +244,26 @@ fun BookCoverImage(
                 )
             } else {
                 AsyncImage(
-                    model = buildCoverImageRequest(
-                        context = context,
-                        data = finalPath,
-                        sourceOrigin = sourceOrigin,
-                        loadOnlyWifi = false,
-                        crossfade = showLoadingPlaceholder,
-                        memoryCacheKey = coverMemoryCacheKey(
-                            sharedCoverKey = sharedCoverKey,
-                            explicitKey = memoryCacheKey,
-                            path = finalPath,
-                        ),
-                        bookUrl = bookUrl,
-                        preferCache = preferCache,
-                        configure = requestBuilder,
-                    ),
+                    model = remember(
+                        context, finalPath, sourceOrigin, sharedCoverKey, memoryCacheKey,
+                        bookUrl, preferCache, showLoadingPlaceholder, requestBuilder,
+                    ) {
+                        buildCoverImageRequest(
+                            context = context,
+                            data = finalPath,
+                            sourceOrigin = sourceOrigin,
+                            loadOnlyWifi = false,
+                            crossfade = showLoadingPlaceholder,
+                            memoryCacheKey = coverMemoryCacheKey(
+                                sharedCoverKey = sharedCoverKey,
+                                explicitKey = memoryCacheKey,
+                                path = finalPath,
+                            ),
+                            bookUrl = bookUrl,
+                            preferCache = preferCache,
+                            configure = requestBuilder,
+                        )
+                    },
                     contentDescription = null,
                     imageLoader = koinInject(),
                     contentScale = contentScale,
@@ -414,13 +412,6 @@ fun CoilBookCover(
     val hasCustomDefault = !randomPath.isNullOrBlank()
     var isOnlineCoverLoaded by remember(finalPath) { mutableStateOf(false) }
     var onlineCoverLoadFailed by remember(finalPath) { mutableStateOf(false) }
-
-    LaunchedEffect(finalPath) {
-        if (finalPath == null) {
-            isOnlineCoverLoaded = false
-            onlineCoverLoadFailed = false
-        }
-    }
 
     val transitionRadius = rememberSharedCoverTransitionRadius(
         sharedCoverKey = sharedCoverKey,

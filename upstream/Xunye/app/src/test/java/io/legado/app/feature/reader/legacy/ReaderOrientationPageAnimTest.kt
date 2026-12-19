@@ -1,11 +1,22 @@
 package io.legado.app.feature.reader.legacy
 
 import io.legado.app.constant.PageAnim
+import io.legado.app.feature.reader.core.layout.ReaderColumnMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReaderOrientationPageAnimTest {
+    @Test
+    fun webReaderDefaultKeepsPortraitTabletSingleColumn() {
+        val mode = ReaderColumnMode.fromPreference("3", webReader = true)
+        assertEquals(1, mode.columnCount(1200, 1800, isTablet = true, isScroll = true))
+        assertEquals(1, mode.columnCount(1200, 1800, isTablet = true, isScroll = false))
+        assertEquals(2, mode.columnCount(1800, 1200, isTablet = true, isScroll = false))
+        assertEquals(2, mode.columnCount(1800, 1200, isTablet = false, isScroll = false))
+        assertEquals(1, ReaderColumnMode.fromPreference("0", webReader = true)
+            .columnCount(1800, 1200, isTablet = true, isScroll = false))
+    }
 
     @Test
     fun landscapeModesPreferScrollPortraitAndSlideLandscape() {

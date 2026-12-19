@@ -21,10 +21,8 @@ enum class AboutSocialPlatform(
     Douyin(
         labelRes = R.string.about_social_douyin,
         iconRes = R.drawable.ic_about_douyin,
-        appUri = "snssdk1128://user/profile/" +
-            "MS4wLjABAAAA7GN77MEcXZP95eNhxvgaoNkweZeOufgegd_34lIC1Y6vLnb1lLaVRIuUxKq31YIy",
-        webUrl = "https://www.douyin.com/user/" +
-            "MS4wLjABAAAA7GN77MEcXZP95eNhxvgaoNkweZeOufgegd_34lIC1Y6vLnb1lLaVRIuUxKq31YIy",
+        appUri = "",
+        webUrl = "https://v.douyin.com/Fof7TwOPMzc/",
     ),
     Xiaohongshu(
         labelRes = R.string.about_social_xiaohongshu,
@@ -44,6 +42,7 @@ enum class AboutSocialPlatform(
         appUri = "bilibili://space/109045145",
         webUrl = "https://space.bilibili.com/109045145",
     ),
+    X(R.string.x_social_x, R.drawable.ic_about_x, "", "https://x.com/Cjiuzang"),
 }
 
 enum class AboutSocialOpenResult {

@@ -43,11 +43,7 @@ class AwContentsHostView @JvmOverloads constructor(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (activeActionMode != null) {
-                    clearTextSelection()
-                } else {
-                    evaluateJavaScript(CLEAR_SELECTION_JS, null)
-                }
+                if (activeActionMode != null) post { clearTextSelectionIfActive() }
                 return false
             }
         },
@@ -65,6 +61,7 @@ class AwContentsHostView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        clearTextSelection()
         // A queued frame callback may never run after detach; clear the gate so
         // the handle still works after the host is re-attached.
         pendingScrollFraction = null
@@ -78,7 +75,15 @@ class AwContentsHostView @JvmOverloads constructor(
         val wv = WebView(context)
         val settings = wv.settings
         settings.javaScriptEnabled = true
-        settings.domStorageEnabled = !incognito
+        settings.domStorageEnabled = !incognito || runCatching {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                return@runCatching false
+            }
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                wv, BrowserIncognitoStorageJs.SCRIPT, setOf("*"),
+            )
+            true
+        }.getOrDefault(false)
         settings.databaseEnabled = !incognito
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = false
@@ -382,23 +387,21 @@ class AwContentsHostView @JvmOverloads constructor(
             val window = resolveHostWindow()
             if (window != null) {
                 val requested = runCatching {
-                    val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val targetWidth = maxWidthPx.coerceIn(1, w)
+                    val targetHeight = (h.toLong() * targetWidth / w).toInt().coerceAtLeast(1)
+                    val preview = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
                     val loc = IntArray(2)
                     getLocationInWindow(loc)
                     val srcRect = Rect(loc[0], loc[1], loc[0] + w, loc[1] + h)
                     PixelCopy.request(
                         window,
                         srcRect,
-                        full,
+                        preview,
                         PixelCopy.OnPixelCopyFinishedListener { result ->
                             if (result == PixelCopy.SUCCESS) {
-                                val scaled = downscaleOrNull(full, w, h, maxWidthPx)
-                                if (scaled != null) onDone(scaled) else {
-                                    full.recycle()
-                                    onDone(capturePreviewLowRes(maxWidthPx))
-                                }
+                                onDone(preview)
                             } else {
-                                full.recycle()
+                                preview.recycle()
                                 onDone(capturePreviewLowRes(maxWidthPx))
                             }
                         },
@@ -419,14 +422,6 @@ class AwContentsHostView @JvmOverloads constructor(
         }
         return null
     }
-
-    private fun downscaleOrNull(full: Bitmap, w: Int, h: Int, maxWidthPx: Int): Bitmap? = runCatching {
-        if (w <= maxWidthPx) full
-        else {
-            val nh = (h.toFloat() / w * maxWidthPx).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(full, maxWidthPx, nh, true)
-        }
-    }.getOrNull()
 
     private fun capturePreviewLowRes(maxWidthPx: Int): Bitmap? {
         val w = width
@@ -470,7 +465,11 @@ class AwContentsHostView @JvmOverloads constructor(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         selectionGestureDetector.onTouchEvent(ev)
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_CANCEL && activeActionMode == null) {
+            clearTextSelection()
+        }
+        return handled
     }
 
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
@@ -507,7 +506,8 @@ class AwContentsHostView @JvmOverloads constructor(
     companion object {
         private const val TAG = "AwContentsHostView"
         private const val CLEAR_SELECTION_JS =
-            "(function(){try{var s=window.getSelection();if(s)s.removeAllRanges();}catch(e){}return '';})();"
+            "(function(){try{if(window.__browsesthClearContextPress)window.__browsesthClearContextPress();" +
+                "var s=window.getSelection();if(s)s.removeAllRanges();}catch(e){}return '';})();"
 
         private fun unwrapJsString(value: String?): String? {
             if (value == null || value == "null") return null

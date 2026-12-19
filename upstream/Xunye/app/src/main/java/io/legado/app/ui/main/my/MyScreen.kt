@@ -205,13 +205,18 @@ private fun MyEntries(
                 onNavigate(PrefClickEvent.OpenBrowserDownloads)
             }
         )
-        // SPEC-205: 原阅读列表「添加本地」迁此，更名文件管理；软件更新改到设置页。
+        // SPEC-205: 原阅读列表「添加本地」迁此，更名文件管理。
         ClickableSettingItem(
             title = stringResource(R.string.file_manage),
             symbol = Symbols.FolderOpen,
             onClick = {
                 onNavigate(PrefClickEvent.OpenLocalImport)
             }
+        )
+        ClickableSettingItem(
+            title = stringResource(R.string.software_update),
+            symbol = Symbols.Update,
+            onClick = { onNavigate(PrefClickEvent.OpenUpdate) }
         )
         ClickableSettingItem(
             title = stringResource(R.string.about),

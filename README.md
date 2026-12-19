@@ -133,7 +133,7 @@ cd D:\cursor\Xunye\upstream\Xunye
 .\gradlew.bat :app:assembleAlohaDebug
 ```
 
-- 默认产品（Aloha / Chromium）：`assembleAlohaDebug` 或 `assembleAlohaRelease`（需 **Android 10+**）。**默认只构建这一版。**
+- 默认产品（Aloha / Chromium）：`assembleAlohaDebug` 或 `assembleAlohaRelease`（需 **Android 10+**）。**日常默认只编译、验证和构建这一版。** 操作者明确要求时才编译、验证或打包 systemWv。
 - 无 Aloha 正式版（系统 WebView）：按需构建 `assembleSystemWvDebug` / `assembleSystemWvRelease`（**Android 8+**；Android 8 上禁用 Bergamot，翻译会回退在线）；仅在明确需要时构建，但每次改动都要保证 `compileSystemWvDebugKotlin` 通过。
 - 
 ## 下载

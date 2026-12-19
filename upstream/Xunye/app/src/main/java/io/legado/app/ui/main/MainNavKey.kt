@@ -227,6 +227,8 @@ data class MainRouteSearchContent(
 data object MainRouteHighlightTagRule : MainRoute
 
 @Serializable
+data object MainRouteUpdate : MainRoute
+@Serializable
 data object MainRouteAbout : MainRoute
 
 object MainRouteConst {

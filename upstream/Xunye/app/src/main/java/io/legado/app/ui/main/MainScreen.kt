@@ -160,7 +160,6 @@ fun MainScreen(
     onNavigateToBrowserDownloads: () -> Unit = {},
     onNavigateToBrowserHistory: () -> Unit,
     onNavigateToBrowserClearData: () -> Unit = {},
-    onNavigateToBrowserTabs: () -> Unit = {},
     onNavigateToBrowserReader: (bookUrl: String) -> Unit,
     onNavigateToBrowserManga: (bookUrl: String) -> Unit = {},
     onNavigateToChat: () -> Unit,
@@ -186,6 +185,7 @@ fun MainScreen(
     onNavigateToReadRecord: () -> Unit,
     onNavigateToReadRecordOverview: () -> Unit,
     onNavigateToHighlightTagRule: () -> Unit,
+    onNavigateToUpdate: () -> Unit,
     onNavigateToAbout: () -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
@@ -223,6 +223,7 @@ fun MainScreen(
                 MainEffect.ExitApp -> (context as? ComponentActivity)?.finish()
                 MainEffect.NavigateToReadRecord -> onNavigateToReadRecord()
                 MainEffect.NavigateToHighlightTagRule -> onNavigateToHighlightTagRule()
+                MainEffect.NavigateToUpdate -> onNavigateToUpdate()
                 MainEffect.NavigateToAbout -> onNavigateToAbout()
             }
         }
@@ -372,8 +373,9 @@ fun MainScreen(
     // SPEC-177: also hide while phone NTP fullscreen search is open.
     var browserSessionActive by rememberSaveable { mutableStateOf(false) }
     var phoneNtpSearchActive by rememberSaveable { mutableStateOf(false) }
+    var phoneTabsVisible by remember { mutableStateOf(false) }
     val hideMainBottomBarForBrowserSession =
-        onBrowserHome && (browserSessionActive || phoneNtpSearchActive)
+        onBrowserHome && (browserSessionActive || phoneNtpSearchActive || phoneTabsVisible)
     // SPEC-025: tablet never shows the floating bottom bar.
     // SPEC-290: tablet "My" opens as a left floating panel, not a pager page.
     var myPanelOpen by remember { mutableStateOf(false) }
@@ -641,7 +643,8 @@ fun MainScreen(
                         // SPEC-021: restore finger-follow tab swipe (Legado MD3 parity).
                         // Nested scroll stays idle on browser Home so vertical web scroll is not stolen.
                         // SPEC-221: NTP 搜索页打开时禁止左右滑到阅读列表/我的。
-                        userScrollEnabled = TabletBrowserLayout.pagerUserScrollEnabled(
+                        userScrollEnabled = !(onBrowserHome && phoneTabsVisible) &&
+                            TabletBrowserLayout.pagerUserScrollEnabled(
                             isTablet = isTabletFormFactor,
                             onBrowserHome = onBrowserHome,
                             sessionActive = browserSessionActive,
@@ -673,6 +676,7 @@ fun MainScreen(
                                     )
                                 },
                                 onSessionActiveChange = { browserSessionActive = it },
+                                onPhoneTabsVisibleChange = { phoneTabsVisible = it },
                                 onPhoneSearchActiveChange = { phoneNtpSearchActive = it },
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = animatedVisibilityScope,
@@ -681,7 +685,6 @@ fun MainScreen(
                                 onOpenDownloads = onNavigateToBrowserDownloads,
                                 onOpenHistory = onNavigateToBrowserHistory,
                                 onOpenClearBrowsingData = onNavigateToBrowserClearData,
-                                onOpenTabs = onNavigateToBrowserTabs,
                                 onOpenReader = onNavigateToBrowserReader,
                                 onOpenMangaReader = onNavigateToBrowserManga,
                                 // SPEC-238: 平板侧栏阅读书签 → 阅读器定位书签章节（手机端同语义）。

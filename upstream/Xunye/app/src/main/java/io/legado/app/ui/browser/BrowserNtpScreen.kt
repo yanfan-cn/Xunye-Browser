@@ -839,10 +839,8 @@ fun BrowserNtpScreen(
             onContinue = {
                 val page = continueOffer
                 showContinueBanner = false
-                // SPEC-304: 「继续浏览」不是用户发起的新打开，必须在当前标签回到上次网页，
-                // 不能走 openUserUrl（会按 SPEC-282 新建标签，违反 SPEC-302 AC-02）。
                 if (page != null) {
-                    BrowserTabManager.openUrlInActive(page.url, omniboxLabel = page.title)
+                    BrowserTabManager.resumeUserUrl(page.url, page.title)
                 }
             },
             onClose = { showContinueBanner = false },

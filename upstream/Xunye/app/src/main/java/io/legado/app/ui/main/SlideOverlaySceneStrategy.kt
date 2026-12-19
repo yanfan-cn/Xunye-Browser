@@ -79,6 +79,7 @@ internal fun clearSlideOverlayState(route: NavKey) {
     SlideOverlayStates.remove(route)
 }
 
+internal object TabSnapshotKey : NavMetadataKey<Unit>
 internal object SlideOverlayBackKey : NavMetadataKey<() -> Unit>
 
 /**
@@ -136,7 +137,11 @@ private data class SlideOverlayScene(
         SlideOverlayStates.remove(entry.contentKey)
     }
 
-    override val content: @Composable () -> Unit = {
+    override val content: @Composable () -> Unit = content@{
+        if (entry.metadata[TabSnapshotKey] != null) {
+            entry.Content()
+            return@content
+        }
         val state = SlideOverlayStates.get(entry.contentKey)
             ?: SlideOverlayStates.create(entry.contentKey)
         val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()

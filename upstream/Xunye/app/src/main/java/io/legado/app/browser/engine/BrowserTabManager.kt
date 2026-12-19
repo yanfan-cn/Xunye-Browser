@@ -236,13 +236,7 @@ object BrowserTabManager {
         url: String,
         incognito: Boolean? = null,
         omniboxLabel: String? = null,
-        /** SPEC-286: tablets keep the old “open in current tab” behavior. */
-        reuseActiveTab: Boolean = reuseUserUrlInActiveTab(),
     ): String {
-        if (reuseActiveTab) {
-            openUrlInActive(url, incognito, omniboxLabel)
-            return _activeId.value
-        }
         val active = activeTab()
         if (!shouldOpenUserUrlInNewTab(_tabs.value, _activeId.value)) {
             openUrlInActive(url, incognito, omniboxLabel)
@@ -271,9 +265,18 @@ object BrowserTabManager {
         return !soleBlankHome
     }
 
-    /** SPEC-286: tablet (smallest width ≥600dp) reuses the current tab. */
-    private fun reuseUserUrlInActiveTab(): Boolean =
-        appContext?.let { BrowserFormFactor.isTablet(it) } ?: false
+    fun resumeUserUrl(url: String, title: String) {
+        val active = activeTab()
+        if (active?.incognito == true) return
+        val existing = active?.takeIf { it.url == url }
+            ?: _tabs.value.lastOrNull { !it.incognito && it.url == url }
+        when {
+            existing != null -> switchTo(existing.id)
+            active != null && active.showHome && active.url.isNullOrBlank() ->
+                openUrlInActive(url, omniboxLabel = title)
+            else -> openUserUrl(url, incognito = false, omniboxLabel = title)
+        }
+    }
 
     fun setTabLocked(tabId: String, locked: Boolean) {
         if (_tabs.value.none { it.id == tabId }) return
@@ -435,7 +438,11 @@ object BrowserTabManager {
      * 该分段被关空时补一个同分段的主页标签，界面不会突然跳到另一分段；
      * 返回 false 表示该分段没有可关闭的标签（例如全部锁定），由调用方提示。
      */
-    fun closeAllOfMode(incognito: Boolean, keepLocked: Boolean = true): Boolean {
+    fun closeAllOfMode(
+        incognito: Boolean,
+        keepLocked: Boolean = true,
+        returnHome: Boolean = false,
+    ): Boolean {
         val list = _tabs.value
         val closable = list.filter {
             it.incognito == incognito && (!keepLocked || !it.locked)
@@ -452,6 +459,15 @@ object BrowserTabManager {
             BrowserTabThumbnailStore.remove(tab.id)
             appContext?.let { ctx -> BrowserTabWebStateStore.remove(ctx, tab.id) }
             BrowserSessionHolder.destroyKey(tab.id)
+        }
+        if (returnHome) {
+            if (!activeWasClosed) BrowserSessionHolder.parkActive()
+            val home = BrowserTab(newId(), null, "", incognito, showHome = true)
+            _tabs.value = survivors + home
+            _activeId.value = home.id
+            if (incognito) BrowserContinueStore.clear()
+            persist()
+            return true
         }
         val remaining = survivors.filter { it.incognito == incognito }
         val next = if (remaining.isEmpty()) {
@@ -568,16 +584,13 @@ object BrowserTabManager {
     fun isWebSessionShowing(tab: BrowserTab?): Boolean =
         tab != null && !tab.showHome && !tab.url.isNullOrBlank()
 
-    /** Label for tabs grid / strip. SPEC-267: NTP (`showHome`) uses [homeLabel]. */
+    /** Label for the browser chrome. NTP (`showHome`) uses [homeLabel]. */
     fun tabDisplayTitle(tab: BrowserTab, homeLabel: String = ""): String =
         if (tab.showHome) homeLabel else displayTitle(tab.title, tab.url, homeLabel)
 
-    /**
-     * SPEC-287: the tabs grid must identify the page even when the tab is temporarily
-     * showing the home page. Title > host > "new tab".
-     */
+    /** The grid reopens the saved page even when the browser is on its home surface. */
     fun tabGridTitle(tab: BrowserTab, homeLabel: String = ""): String =
-        displayTitle(tab.title, tab.url, homeLabel)
+        if (tab.url.isNullOrBlank()) homeLabel else displayTitle(tab.title, tab.url, homeLabel)
 
     /**
      * SPEC-125: idle address bar / chrome label — page title, else host, else fallback.

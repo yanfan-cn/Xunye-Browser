@@ -26,6 +26,10 @@ class BrowserChromePrefs(context: Context) {
     fun uaModeOrDefault(isTablet: Boolean): BrowserUa.Mode =
         uaMode ?: if (isTablet) BrowserUa.Mode.Desktop else BrowserUa.Mode.Mobile
 
+    var toolboxHome: Boolean
+        get() = prefs.getBoolean("toolbox_home", false)
+        set(value) = prefs.edit().putBoolean("toolbox_home", value).apply()
+
     var autoHideTopBar: Boolean
         get() = prefs.getBoolean(KEY_AUTO_HIDE, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_HIDE, value).apply()

@@ -8,9 +8,15 @@ package io.legado.app.browser.engine
 object BrowserContextMenuJs {
     const val PREFIX = "BROWSESTH_CTX:"
 
+    fun isWebUrl(value: String): Boolean = runCatching {
+        val url = java.net.URI(value)
+        (url.scheme.equals("http", true) || url.scheme.equals("https", true)) && !url.host.isNullOrBlank()
+    }.getOrDefault(false)
+
     val HOOK_JS: String =
         "(function(){if(window.__browsesthCtxMenu)return;window.__browsesthCtxMenu=1;" +
-            "function abs(u){try{return new URL(u,document.baseURI).href;}catch(e){return u||'';}}" +
+            "function abs(u){if(!u)return '';try{var url=new URL(u,document.baseURI);" +
+            "return url.protocol==='http:'||url.protocol==='https:'?url.href:'';}catch(e){return '';}}" +
             "function imgUrl(el){" +
             "if(!el)return '';" +
             "var s=el.getAttribute('data-src')||el.getAttribute('data-original')" +
@@ -35,27 +41,29 @@ object BrowserContextMenuJs {
             "||role.getAttribute('data-url')||'';href=abs(href);" +
             "text=(role.innerText||role.textContent||'').trim();}" +
             "}" +
-            "if(!href&&!imgSrc)return null;" +
-            "if(href&&href.indexOf('javascript:')===0)href='';" +
+            "href=abs(href);imgSrc=abs(imgSrc);" +
             "if(!href&&!imgSrc)return null;" +
             "return {href:href||'',text:text||'',img:imgSrc||''," +
             "title:document.title||'',page:location.href||''};" +
             "}" +
             "var lastFire=0;" +
             "function fire(payload,e){" +
+            "if(e){try{e.preventDefault();e.stopPropagation();}catch(err){}}" +
             "var now=Date.now();if(now-lastFire<600)return;" +
             "lastFire=now;" +
-            "if(e){try{e.preventDefault();e.stopPropagation();}catch(err){}}" +
             "try{var s=window.getSelection();if(s&&s.rangeCount)s.removeAllRanges();}catch(err2){}" +
             "console.log('$PREFIX'+JSON.stringify(payload));" +
             "}" +
             "document.addEventListener('contextmenu',function(e){" +
+            "clearPress();" +
             "var payload=buildFromTarget(e.target);if(!payload)return;" +
             "fire(payload,e);" +
             "},true);" +
             // SPEC-218: touch long-press fallback (tablet Chromium often skips contextmenu).
             "var pressTimer=null,sx=0,sy=0;" +
             "function clearPress(){if(pressTimer){clearTimeout(pressTimer);pressTimer=null;}}" +
+            "window.__browsesthClearContextPress=clearPress;" +
+            "window.addEventListener('pagehide',clearPress);" +
             "document.addEventListener('touchstart',function(e){" +
             "clearPress();" +
             "if(!e.touches||e.touches.length!==1)return;" +

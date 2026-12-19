@@ -32,6 +32,7 @@ import org.chromium.android_webview.AwContents
 import org.chromium.android_webview.AwContentsClient
 import org.chromium.android_webview.AwSettings
 import org.chromium.base.Callback
+import org.chromium.content_public.browser.SelectionPopupController
 /**
  * Hosts Aloha [AwContents] in place of android.webkit.WebView.
  *
@@ -65,12 +66,8 @@ class AwContentsHostView @JvmOverloads constructor(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                // Finish tracked mode when present; always drop DOM ranges (zombie highlight).
-                if (activeActionMode != null) {
-                    clearTextSelection()
-                } else {
-                    evaluateJavaScript(CLEAR_SELECTION_JS, null)
-                }
+                // Let Chromium receive the short tap before ending any visible selection.
+                if (activeActionMode != null) post { clearTextSelectionIfActive() }
                 return false
             }
         },
@@ -191,7 +188,10 @@ class AwContentsHostView @JvmOverloads constructor(
                     BrowserIncognitoStorageJs.SCRIPT,
                     arrayOf("*"),
                 )
-            }.onFailure { Log.w(TAG, "incognito memory storage script: ${it.message}") }
+            }.onFailure {
+                settings.domStorageEnabled = false
+                Log.w(TAG, "Incognito storage unavailable")
+            }
         }
         val mode = if (BrowserDrawMode.preferHardware()) "hardware DrawFn" else "software"
         Log.i(TAG, "AwContents attached (incognito=$incognito, $mode)")
@@ -566,7 +566,10 @@ class AwContentsHostView @JvmOverloads constructor(
             val window = resolveHostWindow()
             if (window != null) {
                 val requested = runCatching {
-                    val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    // PixelCopy scales into the destination. Avoid a full-screen allocation and UI-thread rescale.
+                    val targetWidth = maxWidthPx.coerceIn(1, w)
+                    val targetHeight = (h.toLong() * targetWidth / w).toInt().coerceAtLeast(1)
+                    val full = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
                     val loc = IntArray(2)
                     getLocationInWindow(loc)
                     val srcRect = Rect(loc[0], loc[1], loc[0] + w, loc[1] + h)
@@ -576,17 +579,7 @@ class AwContentsHostView @JvmOverloads constructor(
                         full,
                         PixelCopy.OnPixelCopyFinishedListener { result ->
                             if (result == PixelCopy.SUCCESS) {
-                                val scaled = downscaleOrNull(full, w, h, maxWidthPx)
-                                // SPEC-301: 采样/截图频率提高后，全尺寸副本必须回收。
-                                if (scaled !== full) runCatching { full.recycle() }
-                                if (scaled != null) {
-                                    Log.i("Diag124", "thumb pixelcopy ok ${w}x${h} -> ${scaled.width}x${scaled.height}")
-                                    onDone(scaled)
-                                } else {
-                                    full.recycle()
-                                    Log.i("Diag124", "thumb pixelcopy scale failed -> lowres fallback")
-                                    onDone(capturePreviewLowRes(maxWidthPx))
-                                }
+                                onDone(full)
                             } else {
                                 full.recycle()
                                 Log.i("Diag124", "thumb pixelcopy result=$result -> lowres fallback")
@@ -617,14 +610,6 @@ class AwContentsHostView @JvmOverloads constructor(
         }
         return null
     }
-
-    private fun downscaleOrNull(full: Bitmap, w: Int, h: Int, maxWidthPx: Int): Bitmap? = runCatching {
-        if (w <= maxWidthPx) full
-        else {
-            val nh = (h.toFloat() / w * maxWidthPx).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(full, maxWidthPx, nh, true)
-        }
-    }.getOrNull()
 
     /** SPEC-124: never full-res sync raster; draw scaled so pixels ≈ 1/9. */
     private fun capturePreviewLowRes(maxWidthPx: Int): Bitmap? {
@@ -662,6 +647,7 @@ class AwContentsHostView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        clearTextSelection()
         // A queued frame callback may never run after detach; clear the gate so
         // the handle still works after the host is re-attached.
         pendingScrollFraction = null
@@ -771,13 +757,17 @@ class AwContentsHostView @JvmOverloads constructor(
         val mode = activeActionMode
         activeActionMode = null
         runCatching { mode?.finish() }
+        runOnChromeUi { selectionController()?.clearSelection() }
         evaluateJavaScript(CLEAR_SELECTION_JS, null)
     }
 
-    /** SPEC-218: only when a floating selection bar is tracked. */
+    private fun selectionController(): SelectionPopupController? =
+        awContents?.webContents?.let(SelectionPopupController::fromWebContentsNoCreate)
+
     fun clearTextSelectionIfActive() {
-        if (activeActionMode == null) return
-        clearTextSelection()
+        if (activeActionMode != null || selectionController()?.hasSelection() == true) {
+            clearTextSelection()
+        }
     }
 
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
@@ -845,7 +835,12 @@ class AwContentsHostView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // Keep vertical/horizontal scrolls inside AwContents; do not let HorizontalPager steal them.
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+            MotionEvent.ACTION_DOWN -> {
+                // An invisible selection must not consume the next browser touch.
+                if (activeActionMode == null) clearTextSelectionIfActive()
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE ->
                 parent?.requestDisallowInterceptTouchEvent(true)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -854,7 +849,11 @@ class AwContentsHostView @JvmOverloads constructor(
         selectionGestureDetector.onTouchEvent(event)
         // SPEC-073: match AwTestContainerView — super first, then AwContents.
         super.onTouchEvent(event)
-        return awContents?.viewMethods?.onTouchEvent(event) == true
+        val handled = awContents?.viewMethods?.onTouchEvent(event) == true
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL && activeActionMode == null) {
+            clearTextSelectionIfActive()
+        }
+        return handled
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
@@ -967,7 +966,8 @@ class AwContentsHostView @JvmOverloads constructor(
 
         /** SPEC-218: drop DOM selection ranges when finishing ActionMode (no input blur). */
         const val CLEAR_SELECTION_JS =
-            "(function(){try{var s=window.getSelection();if(s&&s.rangeCount)s.removeAllRanges();}" +
+            "(function(){try{if(window.__browsesthClearContextPress)window.__browsesthClearContextPress();" +
+                "var s=window.getSelection();if(s&&s.rangeCount)s.removeAllRanges();}" +
                 "catch(e){}})();"
 
         /**

@@ -56,13 +56,9 @@ class BrowserAwContentsClient(
     private val onConsoleBlockPick: ((String) -> Unit)? = null,
     /** SPEC-134: when true, block all URL navigations (pick-to-block mode). */
     private val isPickModeActive: () -> Boolean = { false },
-    /** SPEC-093: long-press link/image context payload (JSON after prefix). */
-    private val onContextMenuHit: ((String) -> Unit)? = null,
     private val onScrollDirection: ((String) -> Unit)? = null,
     /** SPEC-279/280: position + velocity for scroll memory and the fast-scroll handle. */
     private val onScrollMetrics: ((BrowserScrollMetrics) -> Unit)? = null,
-    /** SPEC-282: delayed probe says the finished page has no visible content. */
-    private val onBlankPage: ((String) -> Unit)? = null,
     private val userAgentProvider: () -> String = { BrowserUa.MOBILE },
     /** SPEC-058: page-triggered downloads. */
     private val onDownloadRequested: ((
@@ -105,6 +101,8 @@ class BrowserAwContentsClient(
     val pageFinishedCount = AtomicInteger(0)
     @Volatile var lastTitle: String = ""
     @Volatile var lastUrl: String = ""
+    internal val contextMenu = BrowserContextMenuBinding()
+    val failedPage = androidx.compose.runtime.mutableStateOf<String?>(null)
     @Volatile var lastError: String? = null
     /** SPEC-235: 疑似媒体但分类不认的 URL 去重（每 URL 只记一次，防刷屏）。 */
     private val diagMediaishLogged: MutableSet<String> =
@@ -185,8 +183,10 @@ class BrowserAwContentsClient(
     override fun onPageStarted(url: String) {
         historyNavigationThisLoad = BrowserScrollMemory.consumeHistoryNavigation()
         lastUrl = url
+        failedPage.value = null
         lastError = null
         onStatus("加载中: $url")
+        contextMenu.onPageStarted()
         onMainFrameLoadStarted?.invoke()
         if (url.isNotBlank()) onUrlChanged?.invoke(url)
     }
@@ -211,6 +211,8 @@ class BrowserAwContentsClient(
     override fun onReceivedError(request: AwWebResourceRequest, error: AwWebResourceError) {
         if (request.isOutermostMainFrame) {
             val url = request.url.orEmpty().ifBlank { lastUrl }
+            if (error.netError == -3) return // ERR_ABORTED (stop, replacement navigation, download)
+            if (BrowserPageHealth.matchesPage(url, lastUrl)) failedPage.value = url
             lastError = "${error.description} (net=${error.netError})"
             val handled = onMainFrameError?.invoke(url, error.netError, error.description) == true
             // SPEC-094/095: short tip unless host already recovered (e.g. HTTP fallback).
@@ -242,7 +244,7 @@ class BrowserAwContentsClient(
         if (msg.startsWith(BrowserContextMenuJs.PREFIX)) {
             val json = msg.removePrefix(BrowserContextMenuJs.PREFIX).trim()
             if (json.isNotEmpty()) {
-                onContextMenuHit?.invoke(json)
+                contextMenu.deliver(json)
                 return true
             }
         }
@@ -254,11 +256,6 @@ class BrowserAwContentsClient(
                 BrowserScrollMemory.remember(metrics.url, metrics.y)
                 onScrollMetrics?.invoke(metrics)
             }
-            return true
-        }
-        if (msg.startsWith(BrowserPageHealth.BLANK_PREFIX)) {
-            val url = msg.removePrefix(BrowserPageHealth.BLANK_PREFIX).trim()
-            if (url.isNotEmpty()) onBlankPage?.invoke(url)
             return true
         }
         if (msg.startsWith(VIDEO_SRC_PREFIX)) {
@@ -347,7 +344,11 @@ class BrowserAwContentsClient(
         BrowserFaviconCache.put(lastUrl, bitmap)
     }
     override fun onPageCommitVisible(url: String) {}
-    override fun onReceivedHttpError(request: AwWebResourceRequest, response: WebResourceResponseInfo) {}
+    override fun onReceivedHttpError(request: AwWebResourceRequest, response: WebResourceResponseInfo) {
+        if (request.isOutermostMainFrame && BrowserPageHealth.matchesPage(request.url, lastUrl)) {
+            failedPage.value = request.url
+        }
+    }
     override fun onShowCustomView(view: View, callback: CustomViewCallback) {
         // SPEC-131: host must attach [view] and later invoke callback / onHideCustomView.
         customViewShowHandler?.invoke(

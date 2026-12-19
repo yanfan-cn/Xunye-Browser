@@ -15,6 +15,16 @@ import android.content.res.Configuration
 object BrowserFormFactor {
     const val TABLET_SMALLEST_WIDTH_DP = 600
 
+    private var observedDisplaySwitch = false
+
+    fun isFoldable(context: Context): Boolean =
+        observedDisplaySwitch ||
+            context.packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
+
+    fun observeDisplaySwitch() {
+        observedDisplaySwitch = true
+    }
+
     fun isTablet(context: Context): Boolean {
         val sw = context.resources.configuration.smallestScreenWidthDp
         return sw >= TABLET_SMALLEST_WIDTH_DP

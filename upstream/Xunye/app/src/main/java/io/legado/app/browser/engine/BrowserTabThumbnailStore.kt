@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.util.LruCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,14 +15,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Tab previews: memory + disk (SPEC-257).
  * Disk survives process death so restore-on-launch tabs can show thumbnails again.
  */
 object BrowserTabThumbnailStore {
-    private val bitmaps = ConcurrentHashMap<String, Bitmap>()
+    private val bitmaps = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
@@ -47,7 +49,8 @@ object BrowserTabThumbnailStore {
 
     @Volatile
     private var appContext: Context? = null
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val diskDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val ioScope = CoroutineScope(SupervisorJob() + diskDispatcher)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -60,12 +63,12 @@ object BrowserTabThumbnailStore {
         if (prefs.getInt(KEY_VERSION, 0) == CACHE_VERSION) return
         runCatching { dir(context).listFiles()?.forEach { it.delete() } }
         prefs.edit().putInt(KEY_VERSION, CACHE_VERSION).apply()
-        bitmaps.clear()
+        bitmaps.evictAll()
         _revision.update { it + 1 }
     }
 
-    fun put(tabId: String, bitmap: Bitmap) {
-        bitmaps[tabId] = bitmap
+    fun put(tabId: String, bitmap: Bitmap, highQuality: Boolean) {
+        bitmaps.put(tabId, bitmap)
         _revision.update { it + 1 }
         val ctx = appContext ?: return
         ioScope.launch {
@@ -81,7 +84,7 @@ object BrowserTabThumbnailStore {
                     Bitmap.CompressFormat.WEBP
                 }
                 tmp.outputStream().use { os ->
-                    bitmap.compress(format, 70, os)
+                    bitmap.compress(format, if (highQuality) 90 else 70, os)
                 }
                 if (!tmp.renameTo(out)) {
                     tmp.copyTo(out, overwrite = true)
@@ -91,33 +94,31 @@ object BrowserTabThumbnailStore {
         }
     }
 
-    fun get(tabId: String): Bitmap? {
-        bitmaps[tabId]?.let { return it }
+    fun peek(tabId: String): Bitmap? = bitmaps.get(tabId)?.takeUnless { it.isRecycled }
+
+    suspend fun load(tabId: String): Bitmap? = withContext(diskDispatcher) { readFromDisk(tabId) }
+
+    private fun readFromDisk(tabId: String): Bitmap? {
+        peek(tabId)?.let { return it }
         val ctx = appContext ?: return null
         val file = File(dir(ctx), "$tabId.webp")
         if (!file.isFile) return null
         val bmp = runCatching {
             BitmapFactory.decodeFile(file.absolutePath)
         }.getOrNull() ?: return null
-        bitmaps[tabId] = bmp
-        return bmp
+        return synchronized(bitmaps) {
+            // A fresher capture may have arrived while the file was decoding.
+            peek(tabId)?.also { bmp.recycle() } ?: bmp.also { bitmaps.put(tabId, it) }
+        }
     }
 
     /** SPEC-257: warm memory cache from disk for restored tab ids (async). */
     fun preloadFromDisk(tabIds: Collection<String>) {
-        val ctx = appContext ?: return
-        if (tabIds.isEmpty()) return
+        if (appContext == null || tabIds.isEmpty()) return
         ioScope.launch {
             var any = false
-            for (id in tabIds) {
-                if (bitmaps.containsKey(id)) continue
-                val file = File(dir(ctx), "$id.webp")
-                if (!file.isFile) continue
-                val bmp = runCatching {
-                    BitmapFactory.decodeFile(file.absolutePath)
-                }.getOrNull() ?: continue
-                bitmaps[id] = bmp
-                any = true
+            for (id in tabIds.toList().takeLast(4)) {
+                if (peek(id) == null && readFromDisk(id) != null) any = true
             }
             if (any) {
                 withContext(Dispatchers.Main.immediate) {
@@ -137,7 +138,7 @@ object BrowserTabThumbnailStore {
     }
 
     fun clear() {
-        bitmaps.clear()
+        bitmaps.evictAll()
         _revision.update { it + 1 }
         val ctx = appContext ?: return
         ioScope.launch {

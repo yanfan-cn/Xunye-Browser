@@ -220,6 +220,7 @@ class BookshelfCoverPreloader(
         ).asSequence()
             // 锁定态的卡片用的是另一套内存键，预热清晰封面既无用也只是白解码
             .filterNot { isPrivateBook(it.bookUrl, it.group, privateBookUrls, privateGroupMask) }
+            .take(layout.limit)
             .mapNotNull { it.toCoverPreloadCandidate() }
             .toList()
 

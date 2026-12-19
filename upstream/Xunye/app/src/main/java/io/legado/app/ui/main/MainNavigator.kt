@@ -214,7 +214,7 @@ object MainNavigator {
                 }
             }
 
-            MainRouteAbout -> {
+            MainRouteUpdate, MainRouteAbout -> {
                 if (currentRoute == MainRouteHome) {
                     backStack.add(route)
                 } else {

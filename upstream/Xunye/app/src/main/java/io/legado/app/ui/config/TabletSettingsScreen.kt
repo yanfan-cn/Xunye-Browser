@@ -66,7 +66,6 @@ enum class TabletSettingsPane {
 fun TabletSettingsScreen(
     onBackClick: () -> Unit,
     initialPane: TabletSettingsPane = TabletSettingsPane.Browser,
-    onOpenSoftwareUpdate: () -> Unit = {},
     onNavigateToCoverAlbums: () -> Unit,
     onNavigateToCustomTheme: () -> Unit,
     onNavigateToThemeManage: () -> Unit,
@@ -133,15 +132,6 @@ fun TabletSettingsScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp),
                     ) {
-                        // SPEC-205: 软件更新在浏览器上方，无 leading icon。
-                        SplicedColumnDivider()
-                        SettingItem(
-                            title = stringResource(R.string.software_update),
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            trailingContent = {},
-                            onClick = onOpenSoftwareUpdate,
-                        )
                         TabletSettingsPane.entries.forEach { pane ->
                             val isSelected = pane == selectedPane
                             SplicedColumnDivider()

@@ -41,12 +41,9 @@ class BrowserAwContentsClient(
     private val onPopupBlocked: (() -> Unit)? = null,
     private val onConsoleBlockPick: ((String) -> Unit)? = null,
     private val isPickModeActive: () -> Boolean = { false },
-    private val onContextMenuHit: ((String) -> Unit)? = null,
     private val onScrollDirection: ((String) -> Unit)? = null,
     /** SPEC-279/280: position + velocity for scroll memory and the fast-scroll handle. */
     private val onScrollMetrics: ((BrowserScrollMetrics) -> Unit)? = null,
-    /** SPEC-282: delayed probe says the finished page has no visible content. */
-    private val onBlankPage: ((String) -> Unit)? = null,
     private val userAgentProvider: () -> String = { BrowserUa.MOBILE },
     private val onDownloadRequested: ((
         url: String,
@@ -78,6 +75,8 @@ class BrowserAwContentsClient(
     val pageFinishedCount = AtomicInteger(0)
     @Volatile var lastTitle: String = ""
     @Volatile var lastUrl: String = ""
+    internal val contextMenu = BrowserContextMenuBinding()
+    val failedPage = androidx.compose.runtime.mutableStateOf<String?>(null)
     @Volatile var lastError: String? = null
     /** SPEC-235: 疑似媒体但分类不认的 URL 去重（每 URL 只记一次，防刷屏）。 */
     private val diagMediaishLogged: MutableSet<String> =
@@ -164,8 +163,10 @@ class BrowserAwContentsClient(
                 historyNavigationThisLoad = BrowserScrollMemory.consumeHistoryNavigation()
                 val u = url.orEmpty()
                 lastUrl = u
+                failedPage.value = null
                 lastError = null
                 onStatus("加载中: $u")
+                contextMenu.onPageStarted()
                 onMainFrameLoadStarted?.invoke()
                 if (u.isNotBlank()) onUrlChanged?.invoke(u)
             }
@@ -189,10 +190,19 @@ class BrowserAwContentsClient(
                     val u = request.url?.toString().orEmpty().ifBlank { lastUrl }
                     val desc = error?.description?.toString().orEmpty()
                     val code = error?.errorCode ?: -1
+                    if (BrowserPageHealth.matchesPage(u, lastUrl)) failedPage.value = u
                     lastError = "$desc (net=$code)"
                     val handled = onMainFrameError?.invoke(u, code, desc) == true
                     if (!handled) onStatus("错误: $lastError")
                 }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?,
+            ) {
+                if (request?.isForMainFrame != true) return
+                val url = request.url.toString()
+                if (BrowserPageHealth.matchesPage(url, lastUrl)) failedPage.value = url
             }
 
             override fun onReceivedSslError(
@@ -248,7 +258,7 @@ class BrowserAwContentsClient(
                 if (msg.startsWith(BrowserContextMenuJs.PREFIX)) {
                     val json = msg.removePrefix(BrowserContextMenuJs.PREFIX).trim()
                     if (json.isNotEmpty()) {
-                        onContextMenuHit?.invoke(json)
+                        contextMenu.deliver(json)
                         return true
                     }
                 }
@@ -260,11 +270,6 @@ class BrowserAwContentsClient(
                         BrowserScrollMemory.remember(metrics.url, metrics.y)
                         onScrollMetrics?.invoke(metrics)
                     }
-                    return true
-                }
-                if (msg.startsWith(BrowserPageHealth.BLANK_PREFIX)) {
-                    val url = msg.removePrefix(BrowserPageHealth.BLANK_PREFIX).trim()
-                    if (url.isNotEmpty()) onBlankPage?.invoke(url)
                     return true
                 }
                 if (msg.startsWith(VIDEO_SRC_PREFIX)) {

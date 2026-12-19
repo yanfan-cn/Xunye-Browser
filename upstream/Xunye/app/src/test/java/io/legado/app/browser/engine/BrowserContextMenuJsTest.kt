@@ -1,6 +1,8 @@
 package io.legado.app.browser.engine
 
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** SPEC-093/218: context menu hook contract. */
@@ -25,5 +27,28 @@ class BrowserContextMenuJsTest {
         assertTrue(js.contains("getSelection"))
         assertTrue(js.contains("removeAllRanges"))
         assertTrue(!js.contains("blur"))
+    }
+
+    @Test
+    fun nativeMenuOnlyAcceptsWebLinksWithAHost() {
+        assertTrue(BrowserContextMenuJs.isWebUrl("https://example.org/article"))
+        assertFalse(BrowserContextMenuJs.isWebUrl("javascript:void(0)"))
+        assertFalse(BrowserContextMenuJs.isWebUrl("https:broken"))
+        assertFalse(BrowserContextMenuJs.isWebUrl("file:///private.txt"))
+    }
+
+    @Test
+    fun retainedClientDeliversOnlyToCurrentBinding() {
+        val binding = BrowserContextMenuBinding()
+        val events = mutableListOf<String>()
+        val disposeOld = binding.bind({ events += "old page change" }) { events += "old hit" }
+        val disposeNew = binding.bind({ events += "new page change" }) { events += it }
+        disposeOld()
+        binding.deliver("new hit")
+        binding.onPageStarted()
+        disposeNew()
+        binding.deliver("after detach")
+        binding.onPageStarted()
+        assertEquals(listOf("new hit", "new page change"), events)
     }
 }

@@ -81,10 +81,11 @@ fun PlayerBackground(
 }
 
 @Composable
-private fun rememberCoverDerivedPreset(): BgEffectConfig.Config {
-    val primary = LegadoTheme.colorScheme.primary
-    val surface = LegadoTheme.colorScheme.secondaryContainer
-    val tertiary = LegadoTheme.colorScheme.secondary
+internal fun rememberCoverDerivedPreset(
+    primary: Color = LegadoTheme.colorScheme.primary,
+    surface: Color = LegadoTheme.colorScheme.secondaryContainer,
+    tertiary: Color = LegadoTheme.colorScheme.secondary,
+): BgEffectConfig.Config {
     val isDark = LegadoTheme.isDark
 
     return remember(primary, surface, tertiary, isDark) {

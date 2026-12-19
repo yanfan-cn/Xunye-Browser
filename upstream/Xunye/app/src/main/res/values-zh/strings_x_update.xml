@@ -1,0 +1,12 @@
+<resources>
+    <string name="x_toolbox_home">长按工具箱返回主页</string>
+    <string name="x_repository">Github仓库</string>
+    <string name="x_update_sources">从以下途径获得最新版巡页</string>
+    <string name="x_feijipan">小飞机网盘</string>
+    <string name="x_page_failed">加载失败</string>
+    <string name="x_reload_page">重新加载</string>
+    <string name="x_social_x">X</string>
+    <string name="x_mega_cloud">Mega cloud</string>
+    <string name="x_github_release">Github release</string>
+    <string name="x_sourceforge">Sourceforge</string>
+</resources>

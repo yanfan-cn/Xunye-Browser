@@ -1751,9 +1751,7 @@ fun BookshelfPage(
                                 onDragFinished()
                             }
                             .then(extraModifier)
-                            .graphicsLayer {
-                                alpha = if (isDragging) 0.5f else 1f
-                            },
+                            .then(if (isDragging) Modifier.graphicsLayer { alpha = 0.5f } else Modifier),
                         layoutMode = bookshelfLayoutMode,
                         isSelected = isSelected,
                         gridStyle = bookItemGridStyle,

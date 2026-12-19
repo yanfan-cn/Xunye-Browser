@@ -56,5 +56,6 @@ sealed interface MainEffect {
     data object ExitApp : MainEffect
     data object NavigateToReadRecord : MainEffect
     data object NavigateToHighlightTagRule : MainEffect
+    data object NavigateToUpdate : MainEffect
     data object NavigateToAbout : MainEffect
 }

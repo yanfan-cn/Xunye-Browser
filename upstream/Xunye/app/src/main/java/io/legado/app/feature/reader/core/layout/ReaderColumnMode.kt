@@ -14,10 +14,10 @@ enum class ReaderColumnMode {
     }
 
     companion object {
-        fun fromPreference(value: String): ReaderColumnMode = when (value) {
+        fun fromPreference(value: String, webReader: Boolean = false): ReaderColumnMode = when (value) {
             "1" -> DOUBLE
             "2" -> LANDSCAPE
-            "3" -> LANDSCAPE_OR_TABLET
+            "3" -> if (webReader) LANDSCAPE else LANDSCAPE_OR_TABLET
             else -> SINGLE
         }
     }

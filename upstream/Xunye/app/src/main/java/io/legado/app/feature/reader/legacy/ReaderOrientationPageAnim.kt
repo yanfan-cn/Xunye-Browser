@@ -4,7 +4,7 @@ import io.legado.app.constant.PageAnim
 
 /**
  * SPEC-208/210: when dual-page mode is landscape / tablet-landscape, prefer
- * scroll in portrait (single column) and slide in landscape (dual can apply).
+ * scroll in portrait and slide in landscape.
  * Returns null when auto page-anim should not run.
  */
 object ReaderOrientationPageAnim {

@@ -281,10 +281,24 @@ object BrowserSessionHolder {
         if (!BrowserTabThumbnailStore.captureAllowed) return
         val id = sessionKey ?: return
         val h = active?.host ?: return
-        h.capturePreviewAsync { bmp ->
-            if (bmp != null && BrowserTabThumbnailStore.captureAllowed) {
-                BrowserTabThumbnailStore.put(id, bmp)
+        val tab = BrowserTabManager.activeTab()?.takeIf {
+            it.id == id && !it.incognito && BrowserTabManager.isWebSessionShowing(it)
+        } ?: return
+        if (h.width <= 0 || h.height <= 0) return
+        val resources = h.context.resources
+        val configuration = resources.configuration
+        val tablet = BrowserFormFactor.isTablet(configuration)
+        val width = if (tablet) {
+            BrowserTabPreviewSize.tabletWidth(h.width, h.height, configuration, resources.displayMetrics.density)
+        } else BrowserTabPreviewSize.PHONE_WEB_WIDTH
+        h.capturePreviewAsync(width) { bmp ->
+            if (bmp == null) return@capturePreviewAsync
+            val stillExists = BrowserTabManager.tabs.value.any {
+                it.id == id && !it.incognito && it.url == tab.url
             }
+            if (stillExists && BrowserTabThumbnailStore.captureAllowed) {
+                BrowserTabThumbnailStore.put(id, bmp, highQuality = tablet)
+            } else bmp.recycle()
         }
     }
 

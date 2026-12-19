@@ -1,5 +1,6 @@
 package io.legado.app.ui.browser
 
+import androidx.compose.ui.layout.onGloballyPositioned
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -44,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.legado.app.R
@@ -53,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.browser.engine.BrowserTab
 import io.legado.app.browser.engine.BrowserTabManager
+import io.legado.app.browser.engine.BrowserTabPreviewSize
 import io.legado.app.browser.engine.BrowserTabThumbnailStore
 import io.legado.app.domain.gateway.PrivateAccessGateway
 import io.legado.app.domain.model.PrivateAccessState
@@ -93,11 +97,9 @@ fun BrowserTabsScreen(
     applyStatusBarInsets: Boolean = true,
 ) {
     BrowserTheme {
-        BrowserTabsBody(
-            onBack = onBack,
-            onOpenActiveTab = onOpenActiveTab,
-            applyStatusBarInsets = applyStatusBarInsets,
-        )
+        PhoneTabTransition(onBack, onOpenActiveTab) { back, select, closeAll ->
+            BrowserTabsBody(onBack, onOpenActiveTab, applyStatusBarInsets, back, select, closeAll)
+        }
     }
 }
 
@@ -106,6 +108,9 @@ private fun BrowserTabsBody(
     onBack: () -> Unit,
     onOpenActiveTab: () -> Unit,
     applyStatusBarInsets: Boolean = true,
+    returnToPage: () -> Unit = onBack,
+    selectPage: (BrowserTab) -> Unit,
+    closeAll: () -> Unit,
 ) {
     val tabs by BrowserTabManager.tabs.collectAsStateWithLifecycle()
     val activeId by BrowserTabManager.activeTabId.collectAsStateWithLifecycle()
@@ -156,7 +161,10 @@ private fun BrowserTabsBody(
     }
     // SPEC-257: warm disk thumbs into memory. SPEC-287: never capture the grid itself.
     LaunchedEffect(Unit) {
-        BrowserTabThumbnailStore.preloadFromDisk(tabs.map { it.id })
+        BrowserTabThumbnailStore.preloadFromDisk(
+            tabs.filter { !it.incognito && it.id != activeId }.map { it.id } +
+                listOfNotNull(tabs.firstOrNull { !it.incognito && it.id == activeId }?.id),
+        )
     }
     DisposableEffect(Unit) {
         BrowserTabThumbnailStore.beginCaptureOverlay()
@@ -168,6 +176,8 @@ private fun BrowserTabsBody(
 
     val normalCount = tabs.count { !it.incognito }
     val incognitoCount = tabs.count { it.incognito }
+    var closingTabs by remember { mutableStateOf<List<BrowserTab>?>(null) }
+    var closingRevision by remember { mutableStateOf(0) }
     val visibleTabs = remember(tabs, showIncognito) {
         // SPEC-318: 标签页排序改为「新 → 旧」。管理器按创建顺序追加，故整体反转。
         tabs.filter { it.incognito == showIncognito }.asReversed()
@@ -177,12 +187,18 @@ private fun BrowserTabsBody(
     val isTablet = BrowserFormFactor.isTablet(configuration)
     // SPEC-182: phone landscape uses 3 columns with screen-aspect thumbnails.
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val columns = if (isTablet) 4 else TabletBrowserLayout.phoneTabsColumns(landscape)
+    val columns = if (isTablet) BrowserTabPreviewSize.TABLET_COLUMNS
+        else TabletBrowserLayout.phoneTabsColumns(landscape)
 
     // SPEC-299: 「全部关闭」只作用于当前分段；该分段全锁定时提示而不是静默无反应。
     fun closeAllInCurrentSegment() {
-        val closed = BrowserTabManager.closeAllOfMode(showIncognito)
-        if (!closed) {
+        if (closingTabs != null) return
+        val closed = BrowserTabManager.closeAllOfMode(showIncognito, returnHome = true)
+        if (closed) {
+            closingTabs = visibleTabs
+            closingRevision = thumbRev
+            closeAll()
+        } else {
             Toast.makeText(
                 context,
                 context.getString(R.string.x_browser_a_close_all_locked),
@@ -191,6 +207,11 @@ private fun BrowserTabsBody(
         }
     }
 
+    val displayedTabs = closingTabs ?: visibleTabs
+    val initialGridIndex = remember(showIncognito) {
+        visibleTabs.indexOfFirst { it.id == activeId }.coerceAtLeast(0).let { it - it % columns }
+    }
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(initialGridIndex)
     // SPEC-079: no liquid-glass backdrop / content sampling on tabs page.
     AppScaffold(
         disableContentSampling = true,
@@ -201,7 +222,7 @@ private fun BrowserTabsBody(
                 normalCount = normalCount,
                 incognitoCount = incognitoCount,
                 onShowIncognitoChange = { selectMode(it) },
-                onBack = onBack,
+                onBack = returnToPage,
                 showCloseAll = isTablet,
                 applyStatusBarInsets = applyStatusBarInsets,
                 onCloseAll = {
@@ -225,7 +246,7 @@ private fun BrowserTabsBody(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (visibleTabs.isEmpty()) {
+            if (displayedTabs.isEmpty()) {
                 Text(
                     if (showIncognito) {
                         stringResource(R.string.x_browser_a_tabs_empty_incognito)
@@ -239,21 +260,18 @@ private fun BrowserTabsBody(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(BrowserUiTokens.PagePaddingH),
                     horizontalArrangement = Arrangement.spacedBy(BrowserUiTokens.SpaceMd),
                     verticalArrangement = Arrangement.spacedBy(BrowserUiTokens.SpaceMd),
                 ) {
-                    items(visibleTabs, key = { it.id }) { tab ->
+                    items(displayedTabs, key = { it.id }) { tab ->
                         SwipeCloseTabCard(
                             tab = tab,
                             selected = tab.id == activeId,
-                            thumbRev = thumbRev,
-                            onClick = {
-                                BrowserTabManager.switchTo(tab.id)
-                                onBack()
-                                onOpenActiveTab()
-                            },
+                            thumbRev = if (closingTabs != null) closingRevision else thumbRev,
+                            onClick = { selectPage(tab) },
                             onClose = { BrowserTabManager.close(tab.id) },
                             onToggleLock = {
                                 val locked = BrowserTabManager.toggleTabLocked(tab.id)
@@ -521,17 +539,30 @@ private fun TabCard(
     onToggleLock: () -> Unit,
 ) {
     val scheme = LegadoTheme.colorScheme
-    val preview = remember(tab.id, thumbRev) { BrowserTabThumbnailStore.get(tab.id) }
+    val transition = LocalTabTransition.current
+    val memoryPreview = remember(tab.id, tab.url, tab.incognito, thumbRev) {
+        when {
+            tab.incognito -> null
+            tab.url.isNullOrBlank() -> HomePreviews.get(tab.id)?.bitmap
+            else -> BrowserTabThumbnailStore.peek(tab.id)
+        }
+    }
+    val diskPreview by produceState<android.graphics.Bitmap?>(null, tab.id, tab.incognito, tab.url) {
+        value = if (!tab.incognito && !tab.url.isNullOrBlank()) {
+            BrowserTabThumbnailStore.load(tab.id)
+        } else null
+    }
+    val preview = if (tab.incognito) null else memoryPreview ?: diskPreview
+    if (transition != null && !tab.incognito && preview != null) {
+        DisposableEffect(transition, tab.id) {
+            onDispose { transition.cards.remove(tab.id) }
+        }
+    }
     // SPEC-318: 缩略图固定宽高比——手机竖 3:4、手机横 18:9；平板竖 2:3、平板横 3:2。
     val configuration = LocalConfiguration.current
     val isTablet = BrowserFormFactor.isTablet(configuration)
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val effectiveAspect = when {
-        isTablet && landscape -> 3f / 2f
-        isTablet -> 2f / 3f
-        landscape -> 18f / 9f
-        else -> 3f / 4f
-    }
+    val effectiveAspect = BrowserTabPreviewSize.aspect(isTablet, landscape)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -601,12 +632,17 @@ private fun TabCard(
                         stringResource(R.string.x_engine_new_tab),
                     ),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    filterQuality = if (isTablet) FilterQuality.Medium else FilterQuality.Low,
+                    modifier = Modifier.fillMaxSize().then(
+                        if (transition != null && !tab.incognito) Modifier.onGloballyPositioned {
+                            transition.cards[tab.id] = it
+                        } else Modifier
+                    ),
                 )
             } else {
                 Text(
                     if (tab.url.isNullOrBlank()) {
-                        stringResource(R.string.source_tab_homepage)
+                        stringResource(R.string.x_engine_new_tab)
                     } else {
                         stringResource(R.string.x_browser_a_tab_web)
                     },

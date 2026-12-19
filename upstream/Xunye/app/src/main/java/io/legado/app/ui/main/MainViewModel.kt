@@ -86,6 +86,7 @@ class MainViewModel(
             PrefClickEvent.OpenReadRecord -> _effects.tryEmit(MainEffect.NavigateToReadRecord)
             PrefClickEvent.OpenHighlightTagRule ->
                 _effects.tryEmit(MainEffect.NavigateToHighlightTagRule)
+            PrefClickEvent.OpenUpdate -> _effects.tryEmit(MainEffect.NavigateToUpdate)
             PrefClickEvent.OpenAbout -> _effects.tryEmit(MainEffect.NavigateToAbout)
             else -> Unit
         }

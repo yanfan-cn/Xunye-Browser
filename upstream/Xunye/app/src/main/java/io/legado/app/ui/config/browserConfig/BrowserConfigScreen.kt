@@ -131,6 +131,17 @@ private fun BrowserConfigBody(
                             chromePrefs.autoHideTopBar = it
                         },
                     )
+                    if (!isTablet) {
+                        var enabled by remember { mutableStateOf(chromePrefs.toolboxHome) }
+                        SwitchSettingItem(
+                            title = stringResource(R.string.x_toolbox_home),
+                            checked = enabled,
+                            onCheckedChange = {
+                                enabled = it
+                                chromePrefs.toolboxHome = it
+                            },
+                        )
+                    }
                     // SPEC-122/296: restore open tabs on launch (default OFF now).
                     var restoreSession by remember {
                         mutableStateOf(chromePrefs.restoreSessionOnLaunch)

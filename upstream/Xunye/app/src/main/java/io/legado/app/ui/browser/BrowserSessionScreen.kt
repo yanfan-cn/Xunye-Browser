@@ -410,7 +410,7 @@ fun BrowserSessionScreen(
     /** SPEC-134: selectors waiting for Confirm (multi-select). */
     var pendingSelectors by remember { mutableStateOf(emptySet<String>()) }
     /** SPEC-093: long-press link/image sheet. */
-    var linkContextHit by remember { mutableStateOf<BrowserLinkContextHit?>(null) }
+    var linkContextHit by remember(sessionKey) { mutableStateOf<BrowserLinkContextHit?>(null) }
     val ntpPrefs = remember { BrowserNtpPrefs(context) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -516,6 +516,7 @@ fun BrowserSessionScreen(
     fun syncOmniboxLabelFromTab(url: String?) {
         syncIdleAddress(clientRef?.lastTitle, url)
     }
+    var toolboxHome by remember { mutableStateOf(chromePrefs.toolboxHome) }
     var showToolbox by remember { mutableStateOf(false) }
     var adBlockEnabled by remember { mutableStateOf(shield.adBlockEnabled) }
     var extracting by remember { mutableStateOf(false) }
@@ -532,11 +533,6 @@ fun BrowserSessionScreen(
     var downloadBannerToken by remember { mutableIntStateOf(0) }
     /** SPEC-132: hide prompt for this stream URL until a new offer arrives. */
     var dismissedVideoPromptUrl by remember { mutableStateOf<String?>(null) }
-    // SPEC-282: at most one automatic reload per URL when the finished page is blank.
-    var blankRetryUrl by remember { mutableStateOf<String?>(null) }
-    // SPEC-300: 首帧卡住的两级恢复计数与去抖时间。
-    var blankKickCount by remember { mutableStateOf(0) }
-    var blankKickAt by remember { mutableStateOf(0L) }
     // SPEC-301: 「DOM 有内容但一帧没上屏」的判定令牌与一次性重载记录。
     var paintCheckToken by remember { mutableStateOf(0) }
     var paintRetryUrl by remember { mutableStateOf<String?>(null) }
@@ -864,9 +860,68 @@ fun BrowserSessionScreen(
      * 判据必须同时成立：DOM 有实质内容（否则是真空页，交给 SPEC-282 的空白探针）+
      * 当前帧整块同色（说明一帧都没画上屏）。恢复按实测有效的“切后台再回前台”递增。
      */
+    fun checkDetailLoader(host: AwContentsHostView, url: String, token: Int, retry: Boolean) {
+        val client = clientRef ?: return
+        fun current() = token == paintCheckToken && client === clientRef &&
+            client.lastUrl == url && client.lastError == null && host.isShown &&
+            host === BrowserSessionHolder.activeHostFor(resolvedSessionKey)
+        if (!current()) return
+        host.evaluateJavaScript(BrowserPageHealth.DETAIL_PROBE_JS, BrowserJsCallback { pending ->
+            if (!current()) return@BrowserJsCallback
+            if (io.legado.app.BuildConfig.DEBUG && pending == "true") {
+                host.evaluateJavaScript(
+                    """(function(){
+                      var entries=performance.getEntriesByType('resource');
+                      var apis=entries.filter(e=>['fetch','xmlhttprequest'].includes(e.initiatorType));
+                      return [entries.length,apis.length,apis.map(e=>e.responseStatus||0),
+                              document.querySelectorAll('iframe').length,document.body.innerText.length];
+                    })()""",
+                    BrowserJsCallback { stats ->
+                        Log.d("PageHealth", "detail pending retry=$retry metrics=$stats")
+                    },
+                )
+            }
+            if (pending != "true") return@BrowserJsCallback
+            if (retry) {
+                host.evaluateJavaScript(
+                    "window.dispatchEvent(new Event('resize'));window.dispatchEvent(new Event('scroll'));",
+                    null,
+                )
+                scope.launch {
+                    delay(8000)
+                    checkDetailLoader(host, url, token, false)
+                }
+            } else {
+                // Keep the page interactive if late content arrives.
+                showSnack(context.getString(R.string.x_page_failed))
+            }
+        })
+    }
+
+    fun checkEmptyPage(host: AwContentsHostView, url: String, token: Int, level: Int) {
+        val client = clientRef ?: return
+        fun current() = token == paintCheckToken && client === clientRef &&
+            client.lastUrl == url && client.failedPage.value == null && client.lastError == null &&
+            host.isShown && host === BrowserSessionHolder.activeHostFor(resolvedSessionKey)
+        if (!current()) return
+        host.evaluateJavaScript(BrowserPageHealth.BLANK_PROBE_JS, BrowserJsCallback { empty ->
+            if (empty != "true" || !current()) return@BrowserJsCallback
+            if (level < 2) {
+                BrowserSessionHolder.kickActiveFrame(deep = level > 0)
+                scope.launch {
+                    delay(1800)
+                    checkEmptyPage(host, url, token, level + 1)
+                }
+            } else {
+                client.failedPage.value = url
+            }
+        })
+    }
+
     fun runPaintCheck(host: AwContentsHostView, pageUrl: String, token: Int, level: Int) {
         if (token != paintCheckToken) return
-        if (clientRef?.lastError != null) return
+        if (clientRef?.lastError != null || clientRef?.failedPage?.value != null) return
+        if (host !== BrowserSessionHolder.activeHostFor(resolvedSessionKey)) return
         if (mainFrameLoading) return
         if (!host.isAttachedToWindow) return
         if (host.visibility != android.view.View.VISIBLE) return
@@ -905,7 +960,9 @@ fun BrowserSessionScreen(
                         else -> if (BrowserPageHealth.shouldAutoReload(pageUrl, paintRetryUrl)) {
                             paintRetryUrl = pageUrl
                             Log.i("Diag301", "paint still stuck, reload once url=$pageUrl")
-                            resolveSessionHost()?.reload()
+                            host.reload()
+                        } else {
+                            clientRef?.failedPage?.value = pageUrl
                         }
                     }
                 }
@@ -1343,6 +1400,24 @@ fun BrowserSessionScreen(
         chromeSnack = null
     }
 
+    DisposableEffect(clientRef, hostRef) {
+        val client = clientRef
+        val host = hostRef
+        val unbind = if (client != null && host != null) {
+            client.contextMenu.bind(onNavigation = { linkContextHit = null }) { json ->
+                if (hostRef !== host || clientRef !== client || !host.isShown) return@bind
+                val payload = GSON.fromJsonObject<BrowserContextMenuPayload>(json).getOrNull()
+                val href = payload?.href?.takeIf(BrowserContextMenuJs::isWebUrl).orEmpty()
+                val image = payload?.img?.takeIf(BrowserContextMenuJs::isWebUrl).orEmpty()
+                host.clearTextSelection()
+                if (payload != null && (href.isNotEmpty() || image.isNotEmpty())) {
+                    linkContextHit = BrowserLinkContextHit(href, payload.text, image, payload.title, payload.page)
+                }
+            }.also { host.evaluateJavaScript(BrowserContextMenuJs.HOOK_JS, null) }
+        } else null
+        onDispose { unbind?.invoke() }
+    }
+
     // SPEC-188: bind JS evaluator for in-page media notification controls.
     DisposableEffect(hostRef) {
         val host = hostRef
@@ -1355,12 +1430,14 @@ fun BrowserSessionScreen(
             evaluator?.let { BrowserWebMediaBridge.detachEvaluator(it) }
         }
     }
-    LaunchedEffect(hostRef) {
+    LaunchedEffect(hostRef, sessionKey) {
         val host = hostRef ?: return@LaunchedEffect
         BrowserOpenBridge.armedLocalHtml.collect { armed ->
-            if (armed == null) return@collect
-            BrowserOpenBridge.consumeArmedLocalHtml()
-            val file = File(armed.path)
+            if (armed == null || armed.tabId != sessionKey ||
+                BrowserSessionHolder.activeHostFor(armed.tabId) !== host ||
+                !BrowserOpenBridge.consumeArmedLocalHtml(armed)
+            ) return@collect
+            val file = File(armed.page.path)
             val html = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
             if (html.isNullOrBlank()) {
                 context.toastOnUi(context.getString(R.string.x_browser_b_open_saved_page_failed))
@@ -1369,14 +1446,14 @@ fun BrowserSessionScreen(
             // SPEC-066: Force Dark can blank offline snapshots — turn off for this load.
             host.applyForceDarkOff()
             host.loadDataWithBaseURL(
-                armed.baseUrl,
+                armed.page.baseUrl,
                 html,
                 "text/html",
                 "UTF-8",
-                armed.baseUrl,
+                armed.page.baseUrl,
             )
-            applyOmniboxLabel(armed.title.ifBlank { context.getString(R.string.x_browser_b_saved_page_title) })
-            address = TextFieldValue(armed.title.ifBlank { context.getString(R.string.x_browser_b_saved_page_title) })
+            applyOmniboxLabel(armed.page.title.ifBlank { context.getString(R.string.x_browser_b_saved_page_title) })
+            address = TextFieldValue(armed.page.title.ifBlank { context.getString(R.string.x_browser_b_saved_page_title) })
         }
     }
 
@@ -1593,6 +1670,7 @@ fun BrowserSessionScreen(
             BrowserSessionHolder.resumeActiveForAppForeground()
         }
         // SPEC-288: settings may have changed while this screen was in the background.
+        toolboxHome = chromePrefs.toolboxHome
         videoPromptEnabled = chromePrefs.videoPlayerPromptEnabled
     }
 
@@ -2232,6 +2310,7 @@ fun BrowserSessionScreen(
                             }
                         },
                         onMainFrameLoadStarted = {
+                            paintCheckToken++
                             mainFrameLoading = true
                             progress = 0
                             scrollIndicatorState.visible = false
@@ -2268,23 +2347,6 @@ fun BrowserSessionScreen(
                                 pendingSelectors = pendingSelectors + payload
                             }
                         },
-                        onContextMenuHit = { json ->
-                            // SPEC-218: link long-press should not leave a stuck text selection bar.
-                            hostRef?.clearTextSelection()
-                            val parsed = GSON.fromJsonObject<BrowserContextMenuPayload>(json)
-                                .getOrNull()
-                            if (parsed != null &&
-                                (parsed.href.startsWith("http") || parsed.img.startsWith("http"))
-                            ) {
-                                linkContextHit = BrowserLinkContextHit(
-                                    href = parsed.href,
-                                    linkText = parsed.text,
-                                    imageUrl = parsed.img,
-                                    pageTitle = parsed.title,
-                                    pageUrl = parsed.page,
-                                )
-                            }
-                        },
                         onScrollDirection = { dir ->
                             // SPEC-218: compositor/window scroll often skips container
                             // onScrollChanged — clear stuck selection when page scrolls.
@@ -2318,34 +2380,11 @@ fun BrowserSessionScreen(
                             }
                         },
                         userAgentProvider = { BrowserUa.resolve(context) },
-                        onBlankPage = { url ->
-                            // SPEC-282/300: 页面已完成却没有可见内容。先做渲染恢复：
-                            // 第一次轻量踢帧，第二次重建表面；仍无效才允许一次自动重载。
-                            if (clientRef?.lastError == null) {
-                                val now = SystemClock.uptimeMillis()
-                                if (now - blankKickAt >= 1000L) {
-                                    blankKickAt = now
-                                    val level = blankKickCount
-                                    blankKickCount = level + 1
-                                    if (level < 2) {
-                                        Log.i(
-                                            "Diag300",
-                                            "blank detect url=$url level=$level",
-                                        )
-                                        BrowserSessionHolder.kickActiveFrame(deep = level > 0)
-                                    } else if (BrowserPageHealth.shouldAutoReload(url, blankRetryUrl)) {
-                                        blankRetryUrl = url
-                                        Log.i("Diag282", "blank page auto-reload once url=$url")
-                                        resolveSessionHost()?.reload()
-                                    }
-                                }
-                            }
-                        },
                         onDownloadRequested = { url, ua, disposition, mime, _ ->
                             enqueueTriggeredDownload(url, ua, disposition, mime)
                         },
                         onMainFrameError = { url, netError, _ ->
-                            tryHttpsFallback(url, netError)
+                            tryHttpsFallback(url, netError) || clientRef?.failedPage?.value != null
                         },
                         customViewShowHandler = { view, callback ->
                             // SPEC-178: attach on the UI thread; Chromium docs use
@@ -2540,14 +2579,6 @@ fun BrowserSessionScreen(
                                 applyAdShield(url)
                                 maybeAutoOpenReader(url)
                             }
-                            // SPEC-282/300: 首帧卡住的判定必须覆盖前进/后退页面（此前被跳过）。
-                            // 探针只读 DOM，不改页面结构，也不恢复滚动位置。
-                            if (BrowserPageHealth.isEligibleUrl(url)) {
-                                hostRef?.evaluateJavaScript(
-                                    BrowserPageHealth.BLANK_PROBE_JS,
-                                    null,
-                                )
-                            }
                             // SPEC-134: keep pick listeners after any load while still in pick mode.
                             if (pickMode) {
                                 hostRef?.evaluateJavaScript(
@@ -2571,13 +2602,18 @@ fun BrowserSessionScreen(
                             // 每次完成页都重置令牌，旧页面的异步回调随之作废。
                             if (BrowserPageHealth.isEligibleUrl(url)) {
                                 paintCheckToken += 1
-                                paintRetryUrl = null
+                                if (paintRetryUrl != url) paintRetryUrl = null
                                 val paintToken = paintCheckToken
                                 scope.launch {
                                     delay(1200)
                                     if (paintToken != paintCheckToken) return@launch
                                     val host = resolveSessionHost() ?: return@launch
                                     runPaintCheck(host, url, paintToken, 0)
+                                    delay(1200)
+                                    checkEmptyPage(host, url, paintToken, 0)
+                                    if (BrowserPageHealth.isBaiduDetail(url)) {
+                                        checkDetailLoader(host, url, paintToken, true)
+                                    }
                                 }
                             }
                             // SPEC-254/262: detect translate eligibility (no ask bar).
@@ -2663,6 +2699,16 @@ fun BrowserSessionScreen(
                     clientRef = null
                 },
             )
+            clientRef?.failedPage?.value?.let { failed ->
+                PageFailure(Modifier.fillMaxSize().padding(bottom = webBottomInset)) {
+                    val host = resolveSessionHost() ?: return@PageFailure
+                    clientRef?.failedPage?.value = null
+                    clientRef?.lastError = null
+                    paintCheckToken++
+                    paintRetryUrl = null
+                    host.loadUrl(failed)
+                }
+            }
             // SPEC-280 R2: fast-scroll handle on the right edge (web view only).
             // Toolbox fullscreen keeps it visible; HTML5 video fullscreen hides it.
             BrowserScrollIndicator(
@@ -3024,6 +3070,9 @@ fun BrowserSessionScreen(
                                         }
                                         FloatingBottomBarItem(
                                             onClick = { activateChromeTab(2) },
+                                            onLongClick = if (toolboxHome && !BrowserFormFactor.isTablet(context)) {
+                                                { BrowserTabManager.clearActiveToNtp() }
+                                            } else null,
                                         ) {
                                             SymbolIcon(
                                                 Symbols.Box,
@@ -3356,14 +3405,15 @@ fun BrowserSessionScreen(
     // SPEC-070: Edge-style toolbox grid (half screen).
     BrowserLinkContextMenu(
         hit = linkContextHit,
-        onDismiss = { linkContextHit = null },
+        onDismiss = {
+            linkContextHit = null
+            hostRef?.clearTextSelection()
+        },
         onOpenNewTab = { url ->
             BrowserTabManager.openNewTab(url = url, incognito = false, select = true)
-            BrowserOpenBridge.offer(url)
         },
         onOpenIncognito = { url ->
             BrowserTabManager.openNewTab(url = url, incognito = true, select = true)
-            BrowserOpenBridge.offer(url)
         },
         onOpenNewWindow = { url ->
             runCatching {
@@ -3374,7 +3424,6 @@ fun BrowserSessionScreen(
                 context.startActivity(intent)
             }.onFailure {
                 BrowserTabManager.openNewTab(url = url, select = true)
-                BrowserOpenBridge.offer(url)
                 context.toastOnUi(context.getString(R.string.x_browser_b_opened_new_tab))
             }
         },

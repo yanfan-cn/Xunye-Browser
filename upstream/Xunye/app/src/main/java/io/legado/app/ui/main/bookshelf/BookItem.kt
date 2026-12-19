@@ -296,28 +296,31 @@ private fun Modifier.bookshelfItemSemantics(label: String, isSelected: Boolean):
 private object formattedIntroCache {
     private const val MAX_ENTRIES = 500
 
-    // accessOrder=true 的 LinkedHashMap 天然 LRU；synchronized 内查写保证同 key 只解析一次。
+    // Only access the LRU under lock. HTML parsing never holds up a cache lookup.
     private val cache = object : LinkedHashMap<String, String?>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<String, String?>): Boolean =
             size > MAX_ENTRIES
     }
 
-    fun getOrFormat(intro: String?, maxLines: Int): String? {
-        // 空简介直接返回 null，不进缓存，也不触发解析。
-        if (intro.isNullOrBlank()) return null
-        val key = "$maxLines|$intro"
-        return synchronized(cache) {
-            if (cache.containsKey(key)) {
-                cache[key]
-            } else {
-                val formatted = if (maxLines == 0) {
-                    HtmlFormatter.formatIntroText(intro)
-                } else {
-                    HtmlFormatter.formatSummaryText(intro)
-                }.takeIf { it.isNotBlank() }
-                cache[key] = formatted
-                formatted
-            }
+    private val workers = kotlinx.coroutines.Dispatchers.Default.limitedParallelism(2)
+
+    @Composable
+    fun formatted(intro: String, maxLines: Int): String? {
+        val key = remember(intro, maxLines) { "$maxLines|$intro" }
+        val cached = remember(key) { synchronized(cache) { cache[key] to cache.containsKey(key) } }
+        if (cached.second) return cached.first
+        return androidx.compose.runtime.key(key) {
+            androidx.compose.runtime.produceState<String?>(null) {
+                value = kotlinx.coroutines.withContext(workers) {
+                    val result = if (maxLines == 0) {
+                        HtmlFormatter.formatIntroText(intro)
+                    } else {
+                        HtmlFormatter.formatSummaryText(intro)
+                    }.takeIf { it.isNotBlank() }
+                    synchronized(cache) { cache[key] = result }
+                    result
+                }
+            }.value
         }
     }
 }
@@ -703,16 +706,17 @@ fun BookItem(
     // 锁定 ⇄ 解锁：封面走模糊深度、其余文字直接隐藏。
     // 之所以不整体模糊卡片，是因为整体 blur 会把封面的圆角与阴影一起糊掉。
     // 低版本运行时模糊不可用，这条动画自然退化成瞬间切换（此时脱敏走 Coil 静态模糊）。
-    val coverBlur by animateDpAsState(
+    val privateCard = bookUi.isPrivate || locked
+    val coverBlur = if (privateCard && RuntimeBlurSupported) animateDpAsState(
         targetValue = if (locked && RuntimeBlurSupported) PrivateLockedCoverBlurRadius else 0.dp,
         animationSpec = tween(320),
         label = "private-cover-blur",
-    )
-    val lockOverlayAlpha by animateFloatAsState(
+    ).value else 0.dp
+    val lockOverlayAlpha = if (privateCard) animateFloatAsState(
         targetValue = if (locked) 1f else 0f,
         animationSpec = tween(260),
         label = "private-lock-overlay",
-    )
+    ).value else 0f
     // 低版本 Modifier.blur 是 no-op，脱敏只能靠 Coil 变换出的模糊封面兜底；
     // 这条路径没有模糊动画，但同样不糊整卡，圆角完好。
     if (locked && !RuntimeBlurSupported) {
@@ -743,13 +747,10 @@ fun BookItem(
     val showIntroText = showListDetails && settings.bookshelfShowIntro
     // 简介排版包含 Jsoup 解析 + 多轮正则，是主线程重活；LazyList 回收后 remember 会丢失，
     // 来回滚动就会反复重解析。这里只在列表模式真要显示时才算，并用跨回收的 LRU 缓存兜住。
-    val intro = remember(showIntroText, book.intro, settings.bookshelfIntroMaxLines) {
-        if (showIntroText) {
-            formattedIntroCache.getOrFormat(book.intro, settings.bookshelfIntroMaxLines)
-        } else {
-            null
-        }
-    }
+    val rawIntro = book.intro
+    val intro = if (!locked && showIntroText && !rawIntro.isNullOrBlank()) {
+        formattedIntroCache.formatted(rawIntro, settings.bookshelfIntroMaxLines)
+    } else null
     val showIntro = showIntroText && intro != null
     val showIntroBelowContent = showIntro && settings.bookshelfListIntroBelowContent
     val unreadCount = book.getUnreadChapterNum()
@@ -777,43 +778,41 @@ fun BookItem(
     }
 
     val cover: @Composable (Modifier) -> Unit = { coverModifier ->
-        Box(modifier = coverModifier) {
-            BookshelfCover(
-                name = book.name,
-                author = book.author,
-                path = book.getDisplayCover(),
-                // 锁定态不露更新进度指示：它同样是在透露"这本书有更新"
-                isUpdating = isUpdating && !locked,
-                modifier = Modifier.fillMaxSize(),
-                coverModifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(5f / 7f),
-                sourceOrigin = book.origin,
-                // 传本书 bookUrl：封面命中本地（含别名）缓存时
-                // 不解析书源规则、不弹登录提示、不重新下载
-                bookUrl = book.bookUrl,
-                // 锁定态不露未读角标与来源标签：它们都是真实信息
-                badgeText = if (locked) null else if (layoutMode != 0) unreadText else null,
-                showBadgeDot = !locked && showUpdateBadge,
-                leftBottomText = if (locked) null else matchedSourceLabel ?: bookTypeLabel,
-                showLoadingPlaceholder = true,
-                // 模糊与"已隐藏"叠加层都交给封面组件在**共享元素节点内部**渲染。
-                // 这是关键：转场时 overlay 只搬运 sharedBounds 节点自己的内容，
-                // 加在祖先上的 blur、放在外面的兄弟节点都会被落下，
-                // 表现就是"动画一开始模糊和点阵就没了"。
-                contentBlur = coverBlur,
-                // 与详情页脱敏态共用同一份"已隐藏"叠层，只是整体做淡入淡出，
-                // 避免"糊一下、锁一下"的跳变
-                overlayContent = if (lockOverlayAlpha > 0f) {
-                    { PrivateLockedCoverOverlay(modifier = Modifier.alpha(lockOverlayAlpha)) }
-                } else {
-                    null
-                },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                sharedCoverKey = sharedCoverKey,
-            )
-        }
+        BookshelfCover(
+            name = book.name,
+            author = book.author,
+            path = book.getDisplayCover(),
+            // 锁定态不露更新进度指示：它同样是在透露"这本书有更新"
+            isUpdating = isUpdating && !locked,
+            modifier = coverModifier,
+            coverModifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(5f / 7f),
+            sourceOrigin = book.origin,
+            // 传本书 bookUrl：封面命中本地（含别名）缓存时
+            // 不解析书源规则、不弹登录提示、不重新下载
+            bookUrl = book.bookUrl,
+            // 锁定态不露未读角标与来源标签：它们都是真实信息
+            badgeText = if (locked) null else if (layoutMode != 0) unreadText else null,
+            showBadgeDot = !locked && showUpdateBadge,
+            leftBottomText = if (locked) null else matchedSourceLabel ?: bookTypeLabel,
+            showLoadingPlaceholder = true,
+            // 模糊与"已隐藏"叠加层都交给封面组件在**共享元素节点内部**渲染。
+            // 这是关键：转场时 overlay 只搬运 sharedBounds 节点自己的内容，
+            // 加在祖先上的 blur、放在外面的兄弟节点都会被落下，
+            // 表现就是"动画一开始模糊和点阵就没了"。
+            contentBlur = coverBlur,
+            // 与详情页脱敏态共用同一份"已隐藏"叠层，只是整体做淡入淡出，
+            // 避免"糊一下、锁一下"的跳变
+            overlayContent = if (lockOverlayAlpha > 0f) {
+                { PrivateLockedCoverOverlay(modifier = Modifier.alpha(lockOverlayAlpha)) }
+            } else {
+                null
+            },
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            sharedCoverKey = sharedCoverKey,
+        )
     }
     val accessibilityLabel = bookAccessibilityLabel(
         name = book.name,

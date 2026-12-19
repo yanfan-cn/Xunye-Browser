@@ -6,6 +6,26 @@ import org.junit.Before
 import org.junit.Test
 
 class BrowserTabManagerTest {
+    @Test
+    fun closeSegmentAndGoHomePreservesLockedAndOtherSegment() {
+        val locked = BrowserTabManager.activeTabId.value
+        BrowserTabManager.setTabLocked(locked, true)
+        BrowserTabManager.openNewTab(url = "https://example.org")
+        val other = BrowserTabManager.openNewTab(incognito = true)
+        assertTrue(BrowserTabManager.closeAllOfMode(false, returnHome = true))
+        val home = requireNotNull(BrowserTabManager.activeTab())
+        assertTrue(home.showHome && !home.incognito && home.url == null)
+        assertEquals(setOf(locked, other, home.id), BrowserTabManager.tabs.value.map { it.id }.toSet())
+    }
+
+    @Test
+    fun closingIncognitoSegmentReturnsToIncognitoHome() {
+        BrowserTabManager.openNewTab("https://example.org", incognito = true)
+        assertTrue(BrowserTabManager.closeAllOfMode(true, returnHome = true))
+        val home = requireNotNull(BrowserTabManager.activeTab())
+        assertTrue(home.incognito && home.showHome)
+    }
+
 
     @Before
     fun resetTabs() {
@@ -227,23 +247,52 @@ class BrowserTabManagerTest {
     }
 
     @Test
-    fun openUserUrlOnTabletReusesActiveTab() {
-        BrowserTabManager.openUrlInActive("https://a.example/read")
-        val oldId = BrowserTabManager.activeTabId.value
-        BrowserTabManager.openUserUrl(
-            "https://b.example/search",
-            omniboxLabel = "搜索词",
-            reuseActiveTab = true,
-        )
-        assertEquals(1, BrowserTabManager.tabs.value.size)
-        val active = BrowserTabManager.activeTab()!!
-        assertEquals(oldId, active.id)
-        assertEquals("https://b.example/search", active.url)
-        assertEquals("搜索词", active.omniboxLabel)
+    fun restoreBothPagesAfterOpeningSecondPageFromHome() {
+        val firstId = BrowserTabManager.openUserUrl("https://a.example/read")
+        BrowserTabManager.updateActiveMeta("https://a.example/read", "Page A", sessionKey = firstId)
+        BrowserTabManager.clearActiveToNtp()
+
+        val secondId = BrowserTabManager.openUserUrl("https://b.example/search", omniboxLabel = "Query")
+        assertEquals(2, BrowserTabManager.tabs.value.size)
+        assertEquals("Query", BrowserTabManager.activeTab()!!.omniboxLabel)
+        val first = BrowserTabManager.tabs.value.first { it.id == firstId }
+        assertEquals("Page A", BrowserTabManager.tabGridTitle(first, "New tab"))
+
+        BrowserTabManager.switchTo(firstId)
+        assertEquals("https://a.example/read", BrowserTabManager.activeTab()!!.url)
+        assertTrue(BrowserTabManager.isWebSessionShowing(BrowserTabManager.activeTab()))
+        BrowserTabManager.switchTo(secondId)
+        assertEquals("https://b.example/search", BrowserTabManager.activeTab()!!.url)
     }
 
     @Test
-    fun tabGridTitleUsesPageEvenWhenHomeAndFallsBackToHost() {
+    fun resumeUserUrlSelectsSavedPageWithoutOverwritingCurrentPage() {
+        val firstId = BrowserTabManager.openUserUrl("https://a.example/read")
+        BrowserTabManager.clearActiveToNtp()
+        val secondId = BrowserTabManager.openUserUrl("https://b.example/")
+
+        BrowserTabManager.resumeUserUrl("https://a.example/read", "Page A")
+
+        assertEquals(firstId, BrowserTabManager.activeTabId.value)
+        assertTrue(BrowserTabManager.isWebSessionShowing(BrowserTabManager.activeTab()))
+        assertEquals(2, BrowserTabManager.tabs.value.size)
+        assertEquals("https://b.example/", BrowserTabManager.tabs.value.first { it.id == secondId }.url)
+    }
+
+    @Test
+    fun resumeUserUrlDoesNotReplaceAnUnrelatedParkedPage() {
+        val originalId = BrowserTabManager.openUserUrl("https://a.example/")
+        BrowserTabManager.clearActiveToNtp()
+
+        BrowserTabManager.resumeUserUrl("https://b.example/", "Page B")
+
+        assertEquals(2, BrowserTabManager.tabs.value.size)
+        assertEquals("https://a.example/", BrowserTabManager.tabs.value.first { it.id == originalId }.url)
+        assertEquals("https://b.example/", BrowserTabManager.activeTab()!!.url)
+    }
+
+    @Test
+    fun tabGridTitleUsesSavedPageEvenWhenHome() {
         val titled = BrowserTab(
             id = "titled",
             url = "https://example.com/a",
