@@ -1,5 +1,6 @@
 package io.legado.app.ui.browser
 
+import android.content.res.Configuration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.legado.app.ui.theme.ChromeSurfaceStyle
@@ -24,6 +25,17 @@ object TabletBrowserLayout {
     @Suppress("UNUSED_PARAMETER")
     fun tabletToolboxUsesSolidSurfaces(style: ChromeSurfaceStyle): Boolean = true
 
+
+    fun isPhonePortrait(isTablet: Boolean, orientation: Int): Boolean =
+        !isTablet && orientation == Configuration.ORIENTATION_PORTRAIT
+
+    // Manga owns the full page. The fullscreen preference belongs to the novel reader.
+    internal fun readerHidesBrowserChrome(kind: TabletEmbeddedReaderKind?, hideInNovel: Boolean): Boolean =
+        when (kind) {
+            TabletEmbeddedReaderKind.Manga -> true
+            TabletEmbeddedReaderKind.Novel -> hideInNovel
+            null -> false
+        }
 
     /** SPEC-133/160: phone NTP content width — landscape ~58% (fine-tune), portrait full. */
     fun phoneNtpContentWidthFraction(landscape: Boolean): Float =

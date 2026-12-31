@@ -12,15 +12,19 @@ import io.legado.app.domain.gateway.MangaReaderSessionFactory
 import io.legado.app.domain.gateway.MangaSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadSettingsGateway
+import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.domain.model.manga.MangaChapterState
 import io.legado.app.domain.model.manga.MangaProgressState
 import io.legado.app.domain.model.manga.MangaSessionCommand
 import io.legado.app.domain.model.manga.MangaSessionEvent
 import io.legado.app.domain.model.manga.MangaSessionState
 import io.legado.app.domain.model.settings.MangaSettings
+import io.legado.app.domain.model.settings.ThemeSettings
 import io.legado.app.help.coil.CoverFetcher
 import io.legado.app.help.glide.progress.ProgressManager
 import io.legado.app.ui.book.manga.config.MangaColorFilterConfig
+import io.legado.app.ui.book.read.readerEyeProtection
+import io.legado.app.ui.book.read.toggledEyeProtection
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import kotlinx.collections.immutable.persistentListOf
@@ -44,6 +48,7 @@ class MangaReaderViewModel(
     private val mangaSettingsGateway: MangaSettingsGateway,
     private val otherSettingsGateway: OtherSettingsGateway,
     private val readSettingsGateway: ReadSettingsGateway,
+    private val themeSettingsGateway: ThemeSettingsGateway,
     private val actionRepository: MangaReaderActionRepository,
     sessionFactory: MangaReaderSessionFactory,
 ) : ViewModel() {
@@ -57,7 +62,9 @@ class MangaReaderViewModel(
     private var pagerScrollInProgress = false
     private var deferredReadySession: MangaSessionState? = null
 
-    private val _uiState = MutableStateFlow(MangaReaderUiState())
+    private val _uiState = MutableStateFlow(
+        MangaReaderUiState(eyeProtection = themeSettingsGateway.currentSettings.readerEyeProtection())
+    )
     val uiState = _uiState.asStateFlow()
 
     private val _effects = MutableSharedFlow<MangaReaderEffect>(extraBufferCapacity = 16)
@@ -89,6 +96,11 @@ class MangaReaderViewModel(
                 _uiState.update { state ->
                     state.copy(settings = readSettings(settings))
                 }
+            }
+        }
+        viewModelScope.launch {
+            themeSettingsGateway.settings.collect { settings ->
+                _uiState.update { it.copy(eyeProtection = settings.readerEyeProtection()) }
             }
         }
         viewModelScope.launch {
@@ -182,7 +194,26 @@ class MangaReaderViewModel(
             }
             is MangaReaderIntent.OpenSettings -> openSettings(intent.category)
             MangaReaderIntent.CloseSettings -> closeSettings()
-            MangaReaderIntent.OpenSourceActions -> showSheet(MangaReaderSheet.SourceActions)
+            MangaReaderIntent.OpenEyeProtection -> showSheet(MangaReaderSheet.EyeProtection)
+            MangaReaderIntent.ToggleEyeProtection -> updateEyeProtection(ThemeSettings::toggledEyeProtection)
+            is MangaReaderIntent.EyeProtectionEnabledChanged -> updateEyeProtection {
+                it.copy(eyeProtectionEnabled = intent.value)
+            }
+            is MangaReaderIntent.EyeProtectionIntensityChanged -> updateEyeProtection {
+                it.copy(colorTemperature = intent.value.coerceIn(0, 100))
+            }
+            is MangaReaderIntent.EyeProtectionAutoNightChanged -> updateEyeProtection {
+                it.copy(eyeProtectionAutoNight = intent.value)
+            }
+            is MangaReaderIntent.EyeProtectionScheduleChanged -> updateEyeProtection {
+                it.copy(eyeProtectionSchedule = intent.value)
+            }
+            is MangaReaderIntent.EyeProtectionStartTimeChanged -> updateEyeProtection {
+                it.copy(eyeProtectionStartTime = intent.value)
+            }
+            is MangaReaderIntent.EyeProtectionEndTimeChanged -> updateEyeProtection {
+                it.copy(eyeProtectionEndTime = intent.value)
+            }
             MangaReaderIntent.ToggleAutoRead -> _uiState.update {
                 it.copy(
                     autoReadEnabled = !it.autoReadEnabled,
@@ -813,9 +844,6 @@ class MangaReaderViewModel(
             MangaReaderSettingKey.MENU_BOTTOM_BAR_BLUR -> updateMangaPreference {
                 it.copy(menuBottomBarBlur = enabled)
             }
-            MangaReaderSettingKey.MENU_TOP_BAR_COMPACT -> updateMangaPreference {
-                it.copy(menuTopBarCompact = enabled)
-            }
             MangaReaderSettingKey.MENU_COLOR_SOURCE -> updateMangaPreference {
                 it.copy(menuColorSource = value)
             }
@@ -823,6 +851,10 @@ class MangaReaderViewModel(
                 it.copy(menuSeedColor = value)
             }
         }
+    }
+
+    private fun updateEyeProtection(transform: (ThemeSettings) -> ThemeSettings) {
+        viewModelScope.launch { themeSettingsGateway.update(transform) }
     }
 
     private fun updateMangaPreference(transform: (MangaSettings) -> MangaSettings) {
@@ -1259,7 +1291,6 @@ class MangaReaderViewModel(
         menuBottomBarLiquidGlass = settings.menuBottomBarLiquidGlass,
         menuBottomBarFloating = settings.menuBottomBarFloating,
         menuBottomBarBlur = settings.menuBottomBarBlur,
-        menuTopBarCompact = settings.menuTopBarCompact,
         menuColorSource = settings.menuColorSource,
         menuSeedColor = Color(settings.menuSeedColor),
         menuPaletteStyle = settings.menuPaletteStyle,

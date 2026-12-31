@@ -1,6 +1,7 @@
 package io.legado.app.browser.engine
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /**
  * NTP prefs: search engine, theme override.
@@ -39,35 +40,55 @@ class BrowserNtpPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_NEWS_FEED, true)
         set(value) = prefs.edit().putBoolean(KEY_NEWS_FEED, value).apply()
 
-    /** SPEC-088: Sina (default on). */
-    var newsSourceSina: Boolean
-        get() = prefs.getBoolean(KEY_NEWS_SINA, true)
-        set(value) = prefs.edit().putBoolean(KEY_NEWS_SINA, value).apply()
+    // Older versions wrote the five booleans only after an explicit source selection.
+    private val resources = context.resources
 
-    /** SPEC-088: NetEase (default on). */
-    var newsSourceNetEase: Boolean
-        get() = prefs.getBoolean(KEY_NEWS_NETEASE, true)
-        set(value) = prefs.edit().putBoolean(KEY_NEWS_NETEASE, value).apply()
-
-    /** SPEC-088: Tencent (default on). */
-    var newsSourceTencent: Boolean
-        get() = prefs.getBoolean(KEY_NEWS_TENCENT, true)
-        set(value) = prefs.edit().putBoolean(KEY_NEWS_TENCENT, value).apply()
-
-    /** SPEC-084/088: BBC Chinese source (default on). */
-    var newsSourceBbcZh: Boolean
-        get() = prefs.getBoolean(KEY_NEWS_BBC_ZH, true)
-        set(value) = prefs.edit().putBoolean(KEY_NEWS_BBC_ZH, value).apply()
-
-    /** SPEC-084/088: SSPAI source (default on). */
-    var newsSourceSspai: Boolean
-        get() = prefs.getBoolean(KEY_NEWS_SSPAI, true)
-        set(value) = prefs.edit().putBoolean(KEY_NEWS_SSPAI, value).apply()
+    var newsSources: BrowserNtpNews.SourceFlags
+        get() {
+            val edition = BrowserNtpNews.Edition.forLocale(resources.configuration.locales[0] ?: java.util.Locale.getDefault())
+            val topics = prefs.getStringSet(KEY_NEWS_TOPICS, emptySet()).orEmpty()
+            val saved = prefs.getStringSet(KEY_NEWS_SOURCES, null)
+            val flags = when {
+                saved != null -> BrowserNtpNews.SourceFlags.fromIds(saved)
+                LEGACY_NEWS_KEYS.any(prefs::contains) -> BrowserNtpNews.SourceFlags.fromIds(
+                    LEGACY_NEWS_KEYS.filter { prefs.getBoolean(it, true) }.map { it.removePrefix("news_source_") },
+                )
+                else -> BrowserNtpNews.SourceFlags.defaults(edition)
+            }
+            return flags.copy(
+                edition = edition,
+                topics = BrowserNtpNews.Topic.entries.filterTo(mutableSetOf()) { it.id in topics },
+            )
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value.automatic) {
+                    remove(KEY_NEWS_SOURCES)
+                    LEGACY_NEWS_KEYS.forEach { remove(it) }
+                } else {
+                    putStringSet(KEY_NEWS_SOURCES, value.sources.mapTo(mutableSetOf()) { it.id })
+                }
+                putStringSet(KEY_NEWS_TOPICS, value.topics.mapTo(mutableSetOf()) { it.id })
+            }.apply()
+        }
 
     /** SPEC-177: show recent search queries on phone fullscreen search (default on). */
     var showSearchHistory: Boolean
         get() = prefs.getBoolean(KEY_SHOW_SEARCH_HISTORY, true)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_SEARCH_HISTORY, value).apply()
+
+    var onlineSuggestions: Boolean
+        get() = prefs.getBoolean(KEY_ONLINE_SUGGESTIONS, true)
+        set(value) = prefs.edit().putBoolean(KEY_ONLINE_SUGGESTIONS, value).apply()
+
+    /** The tablet field, page and settings can all stay mounted at the same time. */
+    internal fun observeSearch(onChange: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_ENGINE || key == KEY_ONLINE_SUGGESTIONS || key == null) onChange()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     fun searchEngine(): BrowserSearchEngine = BrowserSearchEngine.fromId(searchEngineId)
 
@@ -85,6 +106,12 @@ class BrowserNtpPrefs(context: Context) {
         private const val KEY_NEWS_TENCENT = "news_source_tencent"
         private const val KEY_NEWS_BBC_ZH = "news_source_bbc_zh"
         private const val KEY_NEWS_SSPAI = "news_source_sspai"
+        private val LEGACY_NEWS_KEYS = listOf(
+            KEY_NEWS_SINA, KEY_NEWS_NETEASE, KEY_NEWS_TENCENT, KEY_NEWS_BBC_ZH, KEY_NEWS_SSPAI,
+        )
+        private const val KEY_NEWS_SOURCES = "news_sources"
+        private const val KEY_NEWS_TOPICS = "news_topics"
+        private const val KEY_ONLINE_SUGGESTIONS = "online_search_suggestions"
         private const val KEY_SHOW_SEARCH_HISTORY = "show_search_history"
         const val INCOGNITO_CONTEXT = "browsesth_incognito"
 

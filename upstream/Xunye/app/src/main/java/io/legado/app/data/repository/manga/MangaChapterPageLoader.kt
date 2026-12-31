@@ -2,7 +2,7 @@ package io.legado.app.data.repository.manga
 
 import android.app.Application
 import io.legado.app.browser.reader.WebMangaBookFactory
-import io.legado.app.browser.reader.WebMangaChapterLoader
+import io.legado.app.browser.reader.WebReaderSession
 import io.legado.app.data.AppDatabase
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -27,7 +27,7 @@ internal class MangaChapterPageLoader(
         chapter: BookChapter,
         retain: Boolean = true,
     ): MangaChapterContent {
-        val key = ChapterKey(book.bookUrl, chapter.index)
+        val key = ChapterKey(book.bookUrl, chapter.index, chapter.url)
         retainedChapters[key]?.let { return it.content }
         val content = BookHelp.getContent(book, chapter)
             ?: RemoteChapterContentLoader(application, database).load(book, chapter)
@@ -61,7 +61,7 @@ internal class MangaChapterPageLoader(
         retainedChapters.clear()
     }
 
-    private data class ChapterKey(val bookUrl: String, val chapterIndex: Int)
+    private data class ChapterKey(val bookUrl: String, val chapterIndex: Int, val url: String)
 
     /** Boundary for future archive/directory handles; current URL-backed chapters own no open stream. */
     private class LoadedChapter(val content: MangaChapterContent) : AutoCloseable {
@@ -77,7 +77,7 @@ private class RemoteChapterContentLoader(
         if (book.origin == WebMangaBookFactory.ORIGIN ||
             book.bookUrl.startsWith("browsesth-manga://")
         ) {
-            val html = WebMangaChapterLoader.loadHtml(application, book, chapter)
+            val html = WebReaderSession.fetch(book.bookUrl, chapter.url)
             if (html.isNotEmpty()) {
                 BookHelp.saveText(book, chapter, html)
                 return html

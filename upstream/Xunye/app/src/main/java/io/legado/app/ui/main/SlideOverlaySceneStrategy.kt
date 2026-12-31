@@ -1,21 +1,20 @@
 package io.legado.app.ui.main
 
-import android.util.Log
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -28,19 +27,16 @@ import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Matches MainNavGraph's overlay slide duration (private there). */
-private const val SlideOverlayMs = 280
-
-/**
- * SPEC-139/142 slide-only overlay. SPEC-159: stacked overlays (settings root under
- * a settings child) must not leave the covered page blank when the child pops.
- */
+/** SPEC-139/159/338. Keep the actual underlay composed, including across stacked overlays. */
 class SlideOverlaySceneStrategy(
     private val stillInBackStack: (Any) -> Boolean,
 ) : SceneStrategy<NavKey> {
+
+    private val states = SlideOverlayStates()
+    internal val homeMotion = states.parentMotion(MainRouteHome)
 
     override fun SceneStrategyScope<NavKey>.calculateScene(
         entries: List<NavEntry<NavKey>>,
@@ -49,7 +45,7 @@ class SlideOverlaySceneStrategy(
         entry.metadata[MetadataKey] ?: return null
         val previousEntries = entries.dropLast(1)
         if (previousEntries.isEmpty()) return null
-        return SlideOverlayScene(entry, previousEntries, stillInBackStack)
+        return SlideOverlayScene(entry, previousEntries, states, stillInBackStack)
     }
 
     companion object {
@@ -73,46 +69,57 @@ internal fun slideOverlayStillInStack(contentKey: Any, backStack: List<NavKey>):
     }
 }
 
-internal fun clearSlideOverlayState(route: NavKey) {
-    val key = slideOverlayContentKey(route)
-    SlideOverlayStates.remove(key)
-    SlideOverlayStates.remove(route)
-}
-
 internal object TabSnapshotKey : NavMetadataKey<Unit>
 internal object SlideOverlayBackKey : NavMetadataKey<() -> Unit>
+internal object HomeMotionKey : NavMetadataKey<Unit>
+internal object WebMotionKey : NavMetadataKey<Unit>
 
-/**
- * Uses boolean [contentVisible] (not MutableTransitionState) so a page covered by
- * a child can remount visible without relying on a reused TransitionState that
- * may already be at "shown" and skip drawing.
- */
-private class SlideOverlayState {
-    var contentVisible by mutableStateOf(false)
-    val gesture = Animatable(0f)
+// For a normal NavDisplay transition the entire home scene may contain a live web surface.
+// For an overlay MainScreen can check the actual session and pager before enabling movement.
+internal fun Scene<*>.keepsParentStill(): Boolean {
+    val entry = entries.lastOrNull() ?: return true
+    return entry.metadata[HomeMotionKey] != null || entry.metadata[WebMotionKey] != null
+}
 
-    suspend fun hideAndAwait() {
-        contentVisible = false
-        delay(SlideOverlayMs.toLong())
+internal class SlideOverlayState {
+    // A single fraction drives both pages, including a back gesture interrupting a push.
+    val covered = Animatable(0f)
+    var removing = false
+    var committing = false
+
+    suspend fun settle(visible: Boolean) {
+        val target = if (visible) 1f else 0f
+        val distance = if (visible) 1f - covered.value else covered.value
+        val ms = NavMotion.remainingMs(if (visible) NavMotion.PushMs else NavMotion.PopMs, distance)
+        covered.animateTo(target, NavMotion.timing(ms))
     }
 }
 
-private object SlideOverlayStates {
-    private val states = mutableMapOf<Any, SlideOverlayState>()
+/** Scoped to one NavDisplay. No Activity, page or gesture is cached across hosts. */
+private class SlideOverlayStates {
+    val pages = mutableMapOf<Any, SlideOverlayState>()
+    val covering = mutableStateMapOf<Any, SlideOverlayState>()
 
-    fun get(key: Any): SlideOverlayState? = states[key]
-
-    fun create(key: Any): SlideOverlayState =
-        SlideOverlayState().also { states[key] = it }
-
-    fun remove(key: Any) {
-        states.remove(key)
-    }
+    // Read animation state during placement / drawing only, never recompose the page per frame.
+    fun parentMotion(key: Any) = Modifier
+        .layout { measurable, constraints ->
+            val page = measurable.measure(constraints)
+            layout(page.width, page.height) {
+                val fraction = covering[key]?.covered?.value ?: 0f
+                page.place(NavMotion.parentX(page.width, fraction), 0)
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            val fraction = covering[key]?.covered?.value ?: 0f
+            if (fraction > 0f) drawRect(Color.Black, alpha = NavMotion.ParentDim * fraction)
+        }
 }
 
 private data class SlideOverlayScene(
     private val entry: NavEntry<NavKey>,
     override val previousEntries: List<NavEntry<NavKey>>,
+    private val states: SlideOverlayStates,
     private val stillInBackStack: (Any) -> Boolean,
 ) : OverlayScene<NavKey> {
     override val key: Any = entry.contentKey
@@ -120,21 +127,15 @@ private data class SlideOverlayScene(
     override val overlaidEntries: List<NavEntry<NavKey>> = previousEntries.takeLast(1)
 
     override suspend fun onRemove() {
-        val state = SlideOverlayStates.get(entry.contentKey) ?: return
-        val still = stillInBackStack(entry.contentKey)
-        Log.i(
-            "Diag159",
-            "onRemove key=${entry.contentKey} stillInStack=$still " +
-                "visible=${state.contentVisible} gesture=${state.gesture.value}",
-        )
-        // Covered by a child overlay: keep cache, stay marked visible for remount.
-        if (still) return
-        if (state.gesture.value > 0.99f) {
-            SlideOverlayStates.remove(entry.contentKey)
-            return
+        val state = states.pages[key] ?: return
+        if (stillInBackStack(key)) return
+        state.removing = true
+        try {
+            // A completed predictive gesture has already taken the page all the way off screen.
+            if (state.covered.value > 0f) state.settle(visible = false)
+        } finally {
+            if (states.pages[key] === state) states.pages.remove(key)
         }
-        state.hideAndAwait()
-        SlideOverlayStates.remove(entry.contentKey)
     }
 
     override val content: @Composable () -> Unit = content@{
@@ -142,53 +143,69 @@ private data class SlideOverlayScene(
             entry.Content()
             return@content
         }
-        val state = SlideOverlayStates.get(entry.contentKey)
-            ?: SlideOverlayStates.create(entry.contentKey)
-        val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-        // Enter composition as top overlay → show (covers first push and child-pop remount).
-        LaunchedEffect(entry.contentKey, lifecycleState) {
-            if (!lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-            if (state.gesture.value > 0.01f) {
-                state.gesture.snapTo(0f)
-            }
-            if (!state.contentVisible) {
-                Log.i("Diag159", "show key=${entry.contentKey}")
-                state.contentVisible = true
+        val state = remember(states, key) {
+            states.pages[key]?.takeUnless { it.removing }
+                ?: SlideOverlayState().also { states.pages[key] = it }
+        }
+        val parent = previousEntries.last()
+        val parentKey = if (parent.metadata[HomeMotionKey] != null) MainRouteHome else parent.contentKey
+        val glass = NavMotion.liquidGlassActive()
+        if (!glass && parent.metadata[WebMotionKey] == null) {
+            DisposableEffect(states, parentKey, state) {
+                states.covering[parentKey] = state
+                onDispose {
+                    if (states.covering[parentKey] === state) states.covering.remove(parentKey)
+                }
             }
         }
-        val backCallback = entry.metadata[SlideOverlayBackKey] as? (() -> Unit)
-        PredictiveBackHandler(
-            enabled = backCallback != null &&
-                lifecycleState.isAtLeast(Lifecycle.State.RESUMED),
-        ) { events ->
+
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val lifecycleState by lifecycle.currentStateAsState()
+        val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        LaunchedEffect(state, resumed) {
+            if (resumed && !state.removing && !state.committing && state.covered.value < 1f) {
+                state.settle(visible = true)
+            }
+        }
+        val pageScope = rememberCoroutineScope()
+        val backCallback = entry.metadata[SlideOverlayBackKey]
+        PredictiveBackHandler(enabled = backCallback != null && resumed) { events ->
+            if (state.removing || state.committing) return@PredictiveBackHandler
+            val start = state.covered.value
             try {
                 events.collect { event ->
-                    state.gesture.snapTo(event.progress.coerceIn(0f, 1f))
+                    state.covered.snapTo(start * (1f - event.progress.coerceIn(0f, 1f)))
                 }
-                state.gesture.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
-                MainNavigator.resetBackNavigationGuard()
-                backCallback?.invoke()
             } catch (abort: CancellationException) {
-                state.gesture.animateTo(0f, tween(durationMillis = 150, easing = FastOutSlowInEasing))
+                // The gesture job is already cancelled. The page owns the rollback.
+                pageScope.launch {
+                    if (!state.removing && !state.committing) state.settle(visible = true)
+                }
                 throw abort
             }
-        }
-        Box(
-            modifier = Modifier.graphicsLayer {
-                translationX = size.width * state.gesture.value
-            },
-        ) {
-            AnimatedVisibility(
-                visible = state.contentVisible,
-                enter = slideInHorizontally(
-                    animationSpec = tween(durationMillis = SlideOverlayMs, easing = FastOutSlowInEasing),
-                ) { fullWidth -> fullWidth },
-                exit = slideOutHorizontally(
-                    animationSpec = tween(durationMillis = SlideOverlayMs, easing = FastOutSlowInEasing),
-                ) { fullWidth -> fullWidth },
-            ) {
-                entry.Content()
+            state.committing = true
+            try {
+                state.settle(visible = false)
+                if (!state.removing && stillInBackStack(key) &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    MainNavigator.resetBackNavigationGuard()
+                    backCallback?.invoke()
+                }
+            } finally {
+                state.committing = false
             }
+        }
+        val underlay = if (glass) Modifier else states.parentMotion(key)
+        Box(
+            Modifier.fillMaxSize().layout { measurable, constraints ->
+                val page = measurable.measure(constraints)
+                layout(page.width, page.height) {
+                    page.place(NavMotion.childX(page.width, state.covered.value), 0)
+                }
+            }.then(underlay),
+        ) {
+            entry.Content()
         }
     }
 }

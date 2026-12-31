@@ -1,0 +1,8 @@
+Material Symbols Outlined 2.973
+Copyright 2026 Google LLC. All Rights Reserved.
+https://github.com/google/material-design-icons
+Apache License 2.0 (see LICENSE.txt in this directory).
+
+Xunye converted selected glyphs to Android vector drawables at weight 400,
+grade 0, optical size 24 and fill 0 or 1. The original font is not bundled
+in the application.

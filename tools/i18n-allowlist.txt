@@ -10,7 +10,6 @@ file:java/io/legado/app/model/analyzeRule/*
 file:java/io/legado/app/browser/reader/WebArticleChromeFilter.kt
 file:java/io/legado/app/browser/reader/WebArticleDebugLineFilter.kt
 file:java/io/legado/app/browser/reader/WebArticleVideoThumb.kt
-file:java/com/haleydu/cimoc/*
 re:^巡页$
 re:^巡頁$
 re:^[\u4e00-\u9fff]$
@@ -63,7 +62,6 @@ file:java/io/legado/app/model/Debug.kt
 # Injected JS with Chinese site regex keywords (functional matching).
 file:java/io/legado/app/browser/reader/WebChapterExpandJs.kt
 file:java/io/legado/app/browser/reader/WebTocDiscoverJs.kt
-file:java/io/legado/app/browser/manga/cimoc/json/CimocJsonMangaBridge.kt
 
 # Seed / persisted data and SQL (locale-independent by design).
 file:java/io/legado/app/data/entities/*

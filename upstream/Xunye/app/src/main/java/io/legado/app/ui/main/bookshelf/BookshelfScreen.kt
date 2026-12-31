@@ -1,7 +1,5 @@
 package io.legado.app.ui.main.bookshelf
 
-import io.legado.app.ui.widget.components.icon.SymbolIcon
-import io.legado.app.ui.widget.components.icon.Symbols
 import android.content.ClipData
 import android.content.res.Configuration
 import android.net.Uri
@@ -19,18 +17,16 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +67,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import io.legado.app.help.config.LocalConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -97,9 +92,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.model.PrivateUnlockTarget
+import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.security.BiometricUnlockLauncher
 import io.legado.app.ui.book.group.GroupEditSheet
 import io.legado.app.ui.book.info.GroupSelectSheet
+import io.legado.app.ui.main.MainRouteImportLocal
+import io.legado.app.ui.main.NavMotion
 import io.legado.app.ui.main.bookCoverSharedElementKey
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.ProvideAppDensity
@@ -121,9 +119,8 @@ import io.legado.app.ui.widget.components.card.TextCard
 import io.legado.app.ui.widget.components.divider.PillHeaderDivider
 import io.legado.app.ui.widget.components.filePicker.FilePickerSheet
 import io.legado.app.ui.widget.components.icon.AppIcons
-import io.legado.app.ui.widget.components.modalBottomSheet.OptionCard
-import io.legado.app.ui.widget.components.modalBottomSheet.OptionSheet
-import io.legado.app.ui.main.MainRouteImportLocal
+import io.legado.app.ui.widget.components.icon.SymbolIcon
+import io.legado.app.ui.widget.components.icon.Symbols
 import io.legado.app.ui.widget.components.image.cover.bookshelfSharedCoverSourceId
 import io.legado.app.ui.widget.components.importComponents.SourceInputDialog
 import io.legado.app.ui.widget.components.lazylist.FastScrollLazyVerticalGrid
@@ -131,6 +128,8 @@ import io.legado.app.ui.widget.components.list.TopFloatingStickyItem
 import io.legado.app.ui.widget.components.log.AppLogSheet
 import io.legado.app.ui.widget.components.menuItem.RoundDropdownMenu
 import io.legado.app.ui.widget.components.menuItem.RoundDropdownMenuItem
+import io.legado.app.ui.widget.components.modalBottomSheet.OptionCard
+import io.legado.app.ui.widget.components.modalBottomSheet.OptionSheet
 import io.legado.app.ui.widget.components.privacy.PrivateLockedPage
 import io.legado.app.ui.widget.components.privacy.findFragmentActivity
 import io.legado.app.ui.widget.components.progressIndicator.AppCircularProgressIndicator
@@ -492,12 +491,14 @@ fun BookshelfScreen(
     PredictiveBackHandler(enabled = bookGroupStyle == 2 && !isInFolderRoot && !isEditMode) { progress ->
         try {
             progress.collect { backEvent ->
-                transitionState.seekTo(backEvent.progress, targetState = true)
+                transitionState.seekTo(NavMotion.seekFraction(backEvent.progress), targetState = true)
             }
             onIntent(BookshelfIntent.SetInFolderRoot(true))
             transitionState.animateTo(true)
         } catch (e: CancellationException) {
-            transitionState.animateTo(false)
+            // The back dispatcher cancels its job before delivering the cancellation.
+            scope.launch { transitionState.animateTo(false) }
+            throw e
         }
     }
 
@@ -880,37 +881,7 @@ fun BookshelfScreen(
                 topPadding = stableTopPadding,
                 scrollBehavior = scrollBehavior
             ) {
-                folderTransition.AnimatedContent(
-                transitionSpec = {
-                    val easing = FastOutSlowInEasing
-                    val duration = 480
-                    if (targetState) {
-                        (fadeIn(animationSpec = tween(duration, easing = easing)) +
-                                scaleIn(
-                                    initialScale = 1.2f,
-                                    animationSpec = tween(duration, easing = easing)
-                                ))
-                            .togetherWith(fadeOut(animationSpec = tween(duration, easing = easing)) +
-                                    scaleOut(
-                                        targetScale = 0.8f,
-                                        animationSpec = tween(duration, easing = easing)
-                                    )
-                            )
-                    } else {
-                        (fadeIn(animationSpec = tween(duration, easing = easing)) +
-                                scaleIn(
-                                    initialScale = 0.8f,
-                                    animationSpec = tween(duration, easing = easing)
-                                ))
-                            .togetherWith(fadeOut(animationSpec = tween(duration, easing = easing)) +
-                                    scaleOut(
-                                        targetScale = 1.2f,
-                                        animationSpec = tween(duration, easing = easing)
-                                    )
-                            )
-                    }
-                }
-            ) { isRoot ->
+                FolderPages(folderTransition, bookGroupStyle == 2) { isRoot ->
                 if (uiState.groups.isEmpty() && !uiState.isSearch) {
                     if (!uiState.isInitialLoading) {
                         EmptyMessage(
@@ -1130,7 +1101,7 @@ fun BookshelfScreen(
                         }
                     }
                 }
-            }
+                }
             }
 
             TopFloatingStickyItem(
@@ -1277,6 +1248,26 @@ fun BookshelfScreen(
         exportLauncher = exportLauncher,
         clearSelection = clearSelection
     )
+}
+
+@Composable
+private fun FolderPages(
+    transition: Transition<Boolean>,
+    folderMode: Boolean,
+    content: @Composable (Boolean) -> Unit,
+) {
+    val stationary = !folderMode || NavMotion.liquidGlassActive()
+    val moving = folderMode && transition.currentState != transition.targetState
+    transition.AnimatedContent(
+        modifier = NavMotion.backdrop(stationary || !moving),
+        transitionSpec = {
+            if (targetState) NavMotion.pop(stationary) else NavMotion.push(this, stationary)
+        },
+    ) { isRoot ->
+        // The grid itself is transparent. Keep the other page out of its spacing during the slide.
+        val surface = if (moving) Modifier.background(LegadoTheme.colorScheme.background) else Modifier
+        Box(Modifier.fillMaxSize().then(surface)) { content(isRoot) }
+    }
 }
 
 @Composable

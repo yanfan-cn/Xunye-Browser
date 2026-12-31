@@ -2,7 +2,7 @@ package io.legado.app.browser.reader
 
 /**
  * Filters out icons, tiny assets, and banner-like images from manga extract (SPEC-014/015 fix).
- * Unknown dimensions no longer auto-pass: require Content-Length ≥ [MIN_BYTES] after HEAD.
+ * Allow unknown dimensions only inside a dedicated reading strip or with byte evidence.
  */
 object WebMangaImageFilter {
     const val MIN_SHORT_SIDE_PX = 240
@@ -41,6 +41,7 @@ object WebMangaImageFilter {
         val width: Int = 0,
         val height: Int = 0,
         val bytes: Long = -1L,
+        val inPageStrip: Boolean = false,
     )
 
     fun passesDimensionAndUrl(c: Candidate): Boolean {
@@ -58,14 +59,14 @@ object WebMangaImageFilter {
             if (aspect >= MAX_BANNER_ASPECT && short < MIN_SHORT_SIDE_PX * 2) return false
             return true
         }
-        // Unknown pixel size: only accept when byte size proves it is large enough.
-        return c.bytes >= MIN_BYTES
+        // Lazy images in a dedicated page strip may not yet have dimensions.
+        return c.inPageStrip && c.bytes < 0 || c.bytes >= MIN_BYTES
     }
 
     fun passesByteSize(c: Candidate): Boolean {
         if (c.bytes < 0) {
-            // Unknown bytes OK only when dimensions already validated.
-            return c.width > 0 && c.height > 0
+            // No extra HEAD probes are needed for these cases.
+            return c.inPageStrip || c.width > 0 && c.height > 0
         }
         return c.bytes >= MIN_BYTES
     }
@@ -83,5 +84,5 @@ object WebMangaImageFilter {
     }
 
     fun normalizeUrl(url: String): String =
-        url.trim().substringBefore('#').removeSuffix("/").lowercase()
+        WebSerial.key(url)
 }

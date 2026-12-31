@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.legado.app.browser.reader.WebMangaBookFactory
 import io.legado.app.ui.book.manga.MangaReaderRouteScreen
 import io.legado.app.ui.book.manga.MangaReaderViewModel
 import io.legado.app.ui.book.read.LocalReaderUnderBrowserChrome
@@ -30,7 +31,7 @@ import org.koin.androidx.compose.koinViewModel
 enum class TabletEmbeddedReaderKind { Novel, Manga }
 
 /**
- * SPEC-036: keep tablet browser chrome by hosting reader inside the shell content slot.
+ * SPEC-344: the shell reserves the status bar for both readers, browser chrome only for novels.
  * SPEC-122: mark under-omnibox so reader top bar uses 16dp gap (not statusBars).
  */
 @Composable
@@ -165,8 +166,11 @@ private fun TabletEmbeddedMangaReader(
     bookUrl: String,
     onClose: () -> Unit,
 ) {
+    val bookKey = remember(bookUrl) {
+        WebMangaBookFactory.parseReaderTarget(bookUrl)?.bookUrl ?: bookUrl
+    }
     val mangaViewModel = koinViewModel<MangaReaderViewModel>(
-        key = "ReadManga:tablet:$bookUrl",
+        key = "ReadManga:tablet:$bookKey",
     )
     val appUi = LocalAppUiConfiguration.current
     MangaReaderRouteScreen(

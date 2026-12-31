@@ -1,14 +1,5 @@
 <template>
   <el-input
-    v-if="isBookSource"
-    id="debug-key"
-    v-model="searchKey"
-    placeholder="搜索书名、作者"
-    :prefix-icon="Search"
-    style="padding-bottom: 4px"
-    @keydown.enter="startDebug"
-  />
-  <el-input
     id="debug-text"
     v-model="printDebug"
     type="textarea"
@@ -20,12 +11,10 @@
 
 <script setup lang="ts">
 import API from '@api'
-import { Search } from '@element-plus/icons-vue'
 
 const store = useSourceStore()
 
 const printDebug = ref('')
-const searchKey = ref('')
 
 watch(
   () => store.isDebuging,
@@ -49,15 +38,11 @@ const startDebug = async () => {
   }
   API.debug(
     store.currentSourceUrl,
-    searchKey.value || store.searchKey,
+    '',
     appendDebugMsg,
     store.debugFinish,
   )
 }
-
-const isBookSource = computed(() => {
-  return /bookSource/i.test(window.location.href)
-})
 </script>
 
 <style lang="scss" scoped>

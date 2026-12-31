@@ -5,13 +5,13 @@
     <string name="x_browser_b_bookmark_removed">已移出收藏</string>
     <string name="x_browser_b_reader_open_failed">打开净读失败</string>
     <string name="x_browser_b_reader_unavailable">净读视图不可用</string>
-    <string name="x_browser_b_article_extract_failed">未能提取正文，请换一个页面再试</string>
+    <string name="x_browser_b_article_extract_failed">未找到可读正文，您仍可在原网页阅读</string>
     <string name="x_browser_b_article_default_title">网页正文</string>
     <string name="x_browser_b_page_not_ready">页面未就绪</string>
     <string name="x_browser_b_translate_unavailable">无法翻译当前页</string>
     <string name="x_browser_b_already_translation_page">当前已是翻译服务页</string>
     <string name="x_browser_b_manga_reader_unavailable">漫画净读不可用</string>
-    <string name="x_browser_b_manga_extract_failed">未能提取漫画图片，请换一个页面再试</string>
+    <string name="x_browser_b_manga_extract_failed">未找到漫画正文，待图片显示后可再试</string>
     <string name="x_browser_b_page_analyze_failed">页面分析失败，请重试</string>
     <string name="x_browser_b_pick_mode_hint">点选模式：可多选元素，点确认保存</string>
     <string name="x_browser_b_pick_rules_saved">已保存 %1$d 条屏蔽规则</string>
@@ -91,4 +91,5 @@
     <string name="x_browser_b_restore_skipped">上次启动异常，已跳过页面恢复，标签页均回到启动页</string>
     <string name="x_browser_b_restore_disabled">启动时反复闪退，已关闭「启动时恢复上次页面」，可在设置中重新开启</string>
     <string name="x_browser_b_crash_home">连续闪退 2 次，已回到浏览器主页并关闭「启动时恢复上次页面」。可在设置中重新开启</string>
+    <string name="x_browser_b_web_chapter_buttons">此页没有可用的章节链接，请返回原网页选章。</string>
 </resources>

@@ -43,4 +43,5 @@
     <string name="x_browser_download_unsupported">This download type is not supported yet</string>
     <string name="x_browser_download_started">Download started: %1$s</string>
     <string name="x_browser_download_failed">Download failed: %1$s</string>
-    <string name="x_browser_download_unknown_error">Unknown error</string></resources>
+    <string name="x_browser_download_unknown_error">Unknown error</string>    <string name="x_browser_clear_cache_summary">Some sites may load more slowly next time. Your sign-ins and site data will be kept.</string>
+</resources>

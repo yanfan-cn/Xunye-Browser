@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,14 +68,12 @@ import io.legado.app.browser.engine.BrowserNtpSearchRows
 import io.legado.app.browser.engine.BrowserOmniboxSuggest
 import io.legado.app.browser.engine.BrowserSearchEngine
 import io.legado.app.browser.engine.BrowserSearchHistoryStore
-import io.legado.app.browser.engine.BrowserSearchSuggestClient
 import io.legado.app.browser.engine.BrowseStore
 import io.legado.app.browser.engine.resolveBrowserNavigationInput
 import io.legado.app.ui.widget.components.icon.SymbolIcon
 import io.legado.app.ui.widget.components.icon.Symbols
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -83,13 +82,13 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun PhoneNtpSearchOverlay(
+    searchSession: String?,
     expanded: Boolean,
     anchorTopPx: Float,
     anchorLeftPx: Float,
     anchorWidthPx: Float,
     rootWidthPx: Float,
     incognito: Boolean,
-    engine: BrowserSearchEngine,
     onEngineChange: (BrowserSearchEngine) -> Unit,
     browseStore: BrowseStore,
     pageBg: Color,
@@ -107,8 +106,13 @@ fun PhoneNtpSearchOverlay(
     val focusRequester = remember { FocusRequester() }
     val searchHistoryStore = remember { BrowserSearchHistoryStore(context) }
     val ntpPrefs = remember { BrowserNtpPrefs(context) }
-    var query by remember { mutableStateOf("") }
-    var remote by remember { mutableStateOf<List<String>>(emptyList()) }
+    var query by remember(incognito) { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val suggestions = rememberBrowserSuggestions(
+        query, focused && expanded && searchSession != null, incognito, searchSession,
+    )
+    val engine = suggestions.engine
+    val remote = suggestions.words
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
     var engineMenu by remember { mutableStateOf(false) }
     var historyTick by remember { mutableIntStateOf(0) }
@@ -155,16 +159,6 @@ fun PhoneNtpSearchOverlay(
             launch { fade.animateTo(if (expanded) 1f else 0f, effects) }
         }
         if (!expanded) onExited()
-    }
-    LaunchedEffect(query, engine) {
-        val typed = query.trim()
-        if (typed.isEmpty()) {
-            remote = emptyList()
-            return@LaunchedEffect
-        }
-        remote = emptyList()
-        delay(200)
-        remote = BrowserSearchSuggestClient.fetch(engine, typed)
     }
 
     val rows = remember(
@@ -276,11 +270,12 @@ fun PhoneNtpSearchOverlay(
                 BasicTextField(
                     value = query,
                     onValueChange = {
+                        suggestions.onEdit(it)
                         query = it
-                        remote = emptyList()
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .onFocusChanged { focused = it.isFocused }
                         .focusRequester(focusRequester),
                     singleLine = true,
                     textStyle = TextStyle(color = textColor, fontSize = 16.sp),

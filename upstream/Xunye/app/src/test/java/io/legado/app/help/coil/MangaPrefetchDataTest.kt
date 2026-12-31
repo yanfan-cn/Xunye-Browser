@@ -24,7 +24,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26, 35])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26, 35])
 class MangaPrefetchDataTest {
     private class StreamPage
 

@@ -536,6 +536,11 @@
         </activity>
 
         <service
+            android:name=".browser.reader.WebReaderRenderService"
+            android:exported="false"
+            android:process=":reader_pages" />
+
+        <service
             android:name=".service.ExportBookService"
             android:foregroundServiceType="dataSync" />
         <service

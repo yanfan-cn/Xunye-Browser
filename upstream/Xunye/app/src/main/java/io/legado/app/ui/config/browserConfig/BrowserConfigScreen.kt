@@ -209,6 +209,15 @@ private fun BrowserConfigBody(
                             chromePrefs.videoFloatingBallPreferred = it
                         },
                     )
+                    var onlineSuggestions by remember { mutableStateOf(ntpPrefs.onlineSuggestions) }
+                    SwitchSettingItem(
+                        title = stringResource(R.string.x_settings_online_suggestions),
+                        checked = onlineSuggestions,
+                        onCheckedChange = {
+                            onlineSuggestions = it
+                            ntpPrefs.onlineSuggestions = it
+                        },
+                    )
                     // SPEC-177: phone fullscreen search empty-state recent queries.
                     var showSearchHistory by remember {
                         mutableStateOf(ntpPrefs.showSearchHistory)

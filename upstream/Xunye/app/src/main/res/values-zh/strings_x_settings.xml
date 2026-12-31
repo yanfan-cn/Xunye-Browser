@@ -20,6 +20,7 @@
     <string name="x_settings_video_player_prompt_desc">检测到可播放视频时自动显示净视胶囊</string>
     <string name="x_settings_video_floating_ball">净视悬浮球</string>
     <string name="x_settings_video_floating_ball_desc">检测到视频时直接显示悬浮球</string>
+    <string name="x_settings_online_suggestions">联网搜索建议</string>
     <string name="x_settings_show_search_history">显示搜索记录</string>
     <string name="x_settings_show_search_history_desc">搜索栏显示最近5条记录</string>
     <string name="x_settings_reader_mode">净读模式</string>

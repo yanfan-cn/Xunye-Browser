@@ -1,6 +1,8 @@
 package io.legado.app.browser.engine
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * SPEC-296: remember the last non-incognito web page for the home-page
@@ -29,6 +31,10 @@ object BrowserContinueStore {
         appContext = context.applicationContext
     }
 
+    private val clearGeneration = MutableStateFlow(0L)
+    val clears = clearGeneration.asStateFlow()
+
+    @Synchronized
     fun record(url: String?, title: String?, incognito: Boolean) {
         if (incognito) {
             clear()
@@ -49,9 +55,14 @@ object BrowserContinueStore {
             .apply()
     }
 
-    fun clear() {
-        val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return
+    fun clear() = clearInRange(0L)
+
+    @Synchronized
+    fun clearInRange(sinceMs: Long, context: Context? = appContext) {
+        val prefs = context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE) ?: return
+        if (prefs.getLong(KEY_SAVED_AT, 0L) < sinceMs) return
         prefs.edit().clear().apply()
+        clearGeneration.value++
     }
 
     fun lastPage(): LastPage? {

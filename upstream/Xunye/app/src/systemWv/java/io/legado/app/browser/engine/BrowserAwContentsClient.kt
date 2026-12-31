@@ -23,53 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * SPEC-222: system WebView client with the same constructor surface as the Aloha flavor
  * so [BrowserSessionScreen] stays shared. Wires [WebViewClient] / [WebChromeClient].
  */
-class BrowserAwContentsClient(
-    private val onStatus: (String) -> Unit = {},
-    private val onNavigationOverride: ((String) -> Unit)? = null,
-    private val onPageFinishedExtra: ((String, String) -> Unit)? = null,
-    private val onTitleChanged: ((String, String) -> Unit)? = null,
-    private val onUrlChanged: ((String) -> Unit)? = null,
-    private val onProgress: ((Int) -> Unit)? = null,
-    private val onMainFrameLoadStarted: (() -> Unit)? = null,
-    private val onOverrideUrl: ((String) -> Boolean)? = null,
-    private val isAdBlockEnabled: () -> Boolean = { true },
-    private val isPopupBlockEnabled: () -> Boolean = { true },
-    private val isExternalBlockEnabled: () -> Boolean = { true },
-    private val onExternalBlocked: ((String) -> Unit)? = null,
-    /** SPEC-268: (url, hasUserGesture) — host may chooser or silent fallback. */
-    private val onExternalAppOpen: ((String, Boolean) -> Unit)? = null,
-    private val onPopupBlocked: (() -> Unit)? = null,
-    private val onConsoleBlockPick: ((String) -> Unit)? = null,
-    private val isPickModeActive: () -> Boolean = { false },
-    private val onScrollDirection: ((String) -> Unit)? = null,
-    /** SPEC-279/280: position + velocity for scroll memory and the fast-scroll handle. */
-    private val onScrollMetrics: ((BrowserScrollMetrics) -> Unit)? = null,
-    private val userAgentProvider: () -> String = { BrowserUa.MOBILE },
-    private val onDownloadRequested: ((
-        url: String,
-        userAgent: String,
-        contentDisposition: String,
-        mimeType: String,
-        contentLength: Long,
-    ) -> Unit)? = null,
-    private val onMainFrameError: ((url: String, netError: Int, description: String) -> Boolean)? = null,
-    private val customViewShowHandler: ((View, BrowserCustomViewCallback) -> Unit)? = null,
-    private val customViewHideHandler: (() -> Unit)? = null,
-    private val onPlayableMedia: ((
-        url: String,
-        headersRaw: String,
-        documentUrl: String,
-        isHls: Boolean,
-    ) -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER")
-    private val onPageMediaState: ((
-        playing: Boolean?,
-        mediaUrl: String,
-        documentUrl: String,
-        durationSec: Double,
-        isAudioOnly: Boolean,
-    ) -> Unit)? = null,
-) {
+class BrowserAwContentsClient {
+    internal val pageBinding = BrowserPageBinding()
+    private val callbacks get() = pageBinding.current
+
     val interceptHits = AtomicInteger(0)
     val navOverrideHits = AtomicInteger(0)
     val pageFinishedCount = AtomicInteger(0)
@@ -91,32 +48,32 @@ class BrowserAwContentsClient(
                 request: WebResourceRequest?,
             ): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return null
-                if (BrowserAdRules.shouldBlock(url, isAdBlockEnabled())) {
+                if (BrowserAdRules.shouldBlock(url, callbacks.isAdBlockEnabled())) {
                     val n = interceptHits.incrementAndGet()
-                    Log.i(TAG, "ad-intercept #$n $url")
-                    onStatus("广告拦截 #$n")
+                    Log.i(TAG, "ad-intercept #$n")
+                    callbacks.onStatus("广告拦截 #$n")
                     return emptyBlockedResponse()
                 }
                 val headerLines = request.requestHeaders.orEmpty().entries.joinToString("\n") { (k, v) ->
                     "$k:$v"
                 }
                 if (BrowserVideoOfferBus.classifyPlayableUrl(url, lastUrl) != null) {
-                    onPlayableMedia?.invoke(url, headerLines, lastUrl, url.contains(".m3u8", true))
+                    callbacks.onPlayableMedia?.invoke(url, headerLines, lastUrl, url.contains(".m3u8", true))
                 } else {
                     // SPEC-241: 腾讯 P2P — 优先用已抓 .ts 写本地 m3u8；否则反推远程列表。
                     val local = TencentHlsLocalPlaylist.ingest(url)
                     if (local != null) {
-                        onPlayableMedia?.invoke(local, headerLines, lastUrl, true)
+                        callbacks.onPlayableMedia?.invoke(local, headerLines, lastUrl, true)
                     } else {
                         val inferred = BrowserVideoOfferBus.inferTencentPlaylistFromSegment(url)
                         if (inferred != null) {
-                            Log.i("Diag146", "infer-m3u8 from-ts=$url -> $inferred")
-                            onPlayableMedia?.invoke(inferred, headerLines, lastUrl, true)
+                            Log.i("Diag146", "infer-m3u8")
+                            callbacks.onPlayableMedia?.invoke(inferred, headerLines, lastUrl, true)
                         } else if (
                             BrowserVideoOfferBus.looksPlayable(url) &&
                             diagMediaishLogged.add(url)
                         ) {
-                            Log.i("Diag146", "media-ish rejected url=$url")
+                            Log.i("Diag146", "media-ish rejected")
                         }
                     }
                 }
@@ -128,23 +85,23 @@ class BrowserAwContentsClient(
                 request: WebResourceRequest?,
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
-                if (isPickModeActive()) {
-                    Log.i(TAG, "pick-block-nav $url")
+                if (callbacks.isPickModeActive()) {
+                    Log.i(TAG, "pick-block-nav")
                     return true
                 }
                 if (url.contains(MIDPAGE_MARKER)) {
                     val n = navOverrideHits.incrementAndGet()
-                    Log.i(TAG, "nav-override #$n $url")
-                    onStatus("跳转干预 #$n")
+                    Log.i(TAG, "nav-override #$n")
+                    callbacks.onStatus("跳转干预 #$n")
                     val target = extractSkipTarget(url) ?: "https://example.com/"
-                    onNavigationOverride?.invoke(target)
+                    callbacks.onNavigationOverride?.invoke(target)
                     return true
                 }
                 if (BrowserUrlPolicy.isExternalAppLaunch(url)) {
-                    if (isExternalBlockEnabled()) {
-                        Log.i(TAG, "external-block $url")
-                        onExternalBlocked?.invoke(url)
-                        onStatus("已阻止打开其它应用")
+                    if (callbacks.isExternalBlockEnabled()) {
+                        Log.i(TAG, "external-block")
+                        callbacks.onExternalBlocked?.invoke(url)
+                        callbacks.onStatus("已阻止打开其它应用")
                         return true
                     }
                     val gesture = request.hasGesture()
@@ -152,10 +109,10 @@ class BrowserAwContentsClient(
                         TAG,
                         if (gesture) "external-open (gesture) $url" else "external-fallback-only $url",
                     )
-                    onExternalAppOpen?.invoke(url, gesture)
+                    callbacks.onExternalAppOpen?.invoke(url, gesture)
                     return true
                 }
-                if (onOverrideUrl?.invoke(url) == true) return true
+                if (callbacks.onOverrideUrl?.invoke(url) == true) return true
                 return false
             }
 
@@ -165,19 +122,19 @@ class BrowserAwContentsClient(
                 lastUrl = u
                 failedPage.value = null
                 lastError = null
-                onStatus("加载中: $u")
+                callbacks.onStatus("加载中: $u")
                 contextMenu.onPageStarted()
-                onMainFrameLoadStarted?.invoke()
-                if (u.isNotBlank()) onUrlChanged?.invoke(u)
+                callbacks.onMainFrameLoadStarted?.invoke()
+                if (u.isNotBlank()) callbacks.onUrlChanged?.invoke(u)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 val u = url.orEmpty()
                 lastUrl = u
                 pageFinishedCount.incrementAndGet()
-                onStatus("加载完成: $u")
-                if (u.isNotBlank()) onUrlChanged?.invoke(u)
-                onPageFinishedExtra?.invoke(u, lastTitle)
+                callbacks.onStatus("加载完成: $u")
+                if (u.isNotBlank()) callbacks.onUrlChanged?.invoke(u)
+                callbacks.onPageFinishedExtra?.invoke(u, lastTitle)
                 historyNavigationThisLoad = false
             }
 
@@ -192,8 +149,8 @@ class BrowserAwContentsClient(
                     val code = error?.errorCode ?: -1
                     if (BrowserPageHealth.matchesPage(u, lastUrl)) failedPage.value = u
                     lastError = "$desc (net=$code)"
-                    val handled = onMainFrameError?.invoke(u, code, desc) == true
-                    if (!handled) onStatus("错误: $lastError")
+                    val handled = callbacks.onMainFrameError?.invoke(u, code, desc) == true
+                    if (!handled) callbacks.onStatus("错误: $lastError")
                 }
             }
 
@@ -233,13 +190,13 @@ class BrowserAwContentsClient(
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                onProgress?.invoke(newProgress)
+                callbacks.onProgress?.invoke(newProgress)
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 lastTitle = title.orEmpty()
                 val url = lastUrl
-                if (url.isNotBlank()) onTitleChanged?.invoke(url, lastTitle)
+                if (url.isNotBlank()) callbacks.onTitleChanged?.invoke(url, lastTitle)
             }
 
             override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
@@ -251,7 +208,7 @@ class BrowserAwContentsClient(
                 if (msg.startsWith(BLOCK_PICK_PREFIX)) {
                     val payload = msg.removePrefix(BLOCK_PICK_PREFIX).trim()
                     if (payload.isNotEmpty()) {
-                        onConsoleBlockPick?.invoke(payload)
+                        callbacks.onConsoleBlockPick?.invoke(payload)
                         return true
                     }
                 }
@@ -267,15 +224,15 @@ class BrowserAwContentsClient(
                         msg.removePrefix(BrowserScrollBridge.STATE_PREFIX),
                     )
                     if (metrics != null) {
-                        BrowserScrollMemory.remember(metrics.url, metrics.y)
-                        onScrollMetrics?.invoke(metrics)
+                        if (!callbacks.incognito) BrowserScrollMemory.remember(metrics.url, metrics.y)
+                        callbacks.onScrollMetrics?.invoke(metrics)
                     }
                     return true
                 }
                 if (msg.startsWith(VIDEO_SRC_PREFIX)) {
                     val src = msg.removePrefix(VIDEO_SRC_PREFIX).trim()
                     if (src.startsWith("http://") || src.startsWith("https://")) {
-                        onPlayableMedia?.invoke(src, "", lastUrl, src.contains(".m3u8", true))
+                        callbacks.onPlayableMedia?.invoke(src, "", lastUrl, src.contains(".m3u8", true))
                     }
                     return true
                 }
@@ -288,7 +245,7 @@ class BrowserAwContentsClient(
                     return true
                 }
                 if (msg.startsWith(SCROLL_PREFIX)) {
-                    onScrollDirection?.invoke(msg.removePrefix(SCROLL_PREFIX).trim())
+                    callbacks.onScrollDirection?.invoke(msg.removePrefix(SCROLL_PREFIX).trim())
                     return true
                 }
                 return false
@@ -296,7 +253,7 @@ class BrowserAwContentsClient(
 
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (view == null || callback == null) return
-                customViewShowHandler?.invoke(
+                callbacks.customViewShowHandler?.invoke(
                     view,
                     BrowserCustomViewCallback { callback.onCustomViewHidden() },
                 ) ?: run {
@@ -306,7 +263,7 @@ class BrowserAwContentsClient(
             }
 
             override fun onHideCustomView() {
-                customViewHideHandler?.invoke()
+                callbacks.customViewHideHandler?.invoke()
             }
 
             override fun getDefaultVideoPoster(): Bitmap =
@@ -318,9 +275,9 @@ class BrowserAwContentsClient(
                 isUserGesture: Boolean,
                 resultMsg: Message?,
             ): Boolean {
-                if (isPopupBlockEnabled()) {
-                    onPopupBlocked?.invoke()
-                    onStatus("已阻止弹出窗口")
+                if (callbacks.isPopupBlockEnabled()) {
+                    callbacks.onPopupBlocked?.invoke()
+                    callbacks.onStatus("已阻止弹出窗口")
                     return false
                 }
                 return false
@@ -329,13 +286,13 @@ class BrowserAwContentsClient(
 
         webView.setDownloadListener(
             DownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
-                onDownloadRequested?.invoke(
+                callbacks.onDownloadRequested?.invoke(
                     url.orEmpty(),
-                    userAgent.orEmpty().ifBlank { userAgentProvider() },
+                    userAgent.orEmpty().ifBlank { callbacks.userAgentProvider() },
                     contentDisposition.orEmpty(),
                     mimeType.orEmpty(),
                     contentLength,
-                ) ?: onStatus("开始下载…")
+                ) ?: callbacks.onStatus("开始下载…")
             },
         )
 

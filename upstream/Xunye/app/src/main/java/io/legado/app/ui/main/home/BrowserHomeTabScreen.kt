@@ -1,5 +1,10 @@
 package io.legado.app.ui.main.home
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -7,17 +12,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import android.content.res.Configuration
-import android.content.Context
-import android.content.ContextWrapper
-import android.app.Activity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -39,8 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -52,9 +48,9 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.browser.engine.BrowserChromePrefs
+import io.legado.app.browser.engine.BrowserClipboardUrl
 import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.browser.engine.BrowserOpenBridge
-import io.legado.app.browser.engine.BrowserClipboardUrl
 import io.legado.app.browser.engine.BrowserTabEmbeddedReader
 import io.legado.app.browser.engine.BrowserTabEmbeddedReaderStore
 import io.legado.app.browser.engine.BrowserTabManager
@@ -65,21 +61,22 @@ import io.legado.app.ui.browser.BrowserNtpScreen
 import io.legado.app.ui.browser.BrowserSessionActions
 import io.legado.app.ui.browser.BrowserSessionScreen
 import io.legado.app.ui.browser.BrowserTabsScreen
-import io.legado.app.ui.browser.HomeTabPreview
 import io.legado.app.ui.browser.BrowserTheme
+import io.legado.app.ui.browser.HomeTabPreview
 import io.legado.app.ui.browser.TabletBrowserLayout
 import io.legado.app.ui.browser.TabletBrowserShell
 import io.legado.app.ui.browser.TabletEmbeddedReaderHost
 import io.legado.app.ui.browser.TabletEmbeddedReaderKind
 import io.legado.app.ui.browser.TabletSidePanel
+import io.legado.app.ui.main.NavMotion
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.icon.SymbolIcon
 import io.legado.app.ui.widget.components.icon.Symbols
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Home tab: multi-tab NTP ↔ session (SPEC-012/018/108).
@@ -223,8 +220,8 @@ private fun BrowserHomeTabBody(
             tab.showHome -> TextFieldValue("")
             else -> TextFieldValue(BrowserTabManager.tabDisplayTitle(tab))
         }
-    var address by remember { mutableStateOf(idleTabletAddress(active)) }
-    var addressFocused by remember { mutableStateOf(false) }
+    var address by remember(active?.incognito) { mutableStateOf(idleTabletAddress(active)) }
+    var addressFocused by remember(active?.incognito) { mutableStateOf(false) }
     var clipboardUrl by remember { mutableStateOf<String?>(null) }
     var submittingAddress by remember { mutableStateOf(false) }
     var sessionActions by remember { mutableStateOf<BrowserSessionActions?>(null) }
@@ -238,7 +235,9 @@ private fun BrowserHomeTabBody(
     }
     val embeddedReaderUrl = activeEmbedded?.bookUrl
     val hideChromeInReader by HideBrowserChromeInReaderState.value.collectAsStateWithLifecycle()
-    val readerHidesBrowserChrome = embeddedKind != null && hideChromeInReader
+    val readerHidesBrowserChrome = TabletBrowserLayout.readerHidesBrowserChrome(
+        embeddedKind.takeUnless { embeddedReaderUrl.isNullOrBlank() }, hideChromeInReader,
+    )
 
     fun openEmbeddedReader(kind: TabletEmbeddedReaderKind, bookUrl: String) {
         val tabId = active?.id ?: return
@@ -321,7 +320,12 @@ private fun BrowserHomeTabBody(
     val openTabletTabs = {
         homePreview.open(hostWindow) { sidePanel = TabletSidePanel.Tabs }
     }
+    // NTP and reader reserve space. Web content extends under auto-hiding controls.
+    val pinChromeInLayout = !readerHidesBrowserChrome && !browserFullscreen &&
+        (!logicalSessionActive || embeddedKind != null || !chromePrefs.autoHideTopBar)
     TabletBrowserShell(
+        incognito = active?.incognito == true,
+        activeTabId = active?.id,
         address = address,
         onAddressChange = { address = it },
         onAddressFocusChange = { focused ->
@@ -375,9 +379,9 @@ private fun BrowserHomeTabBody(
         },
         addressFocused = addressFocused,
         clipboardUrl = clipboardUrl,
-        onSubmitAddress = {
+        onSubmitAddress = { suggestion ->
             // SPEC-219: capture text first — IME may clear focus before onGo finishes.
-            val raw = address.text.trim()
+            val raw = suggestion ?: address.text.trim()
             if (raw.isNotEmpty()) {
                 submittingAddress = true
                 clipboardUrl = null
@@ -385,10 +389,12 @@ private fun BrowserHomeTabBody(
                 active?.id?.let { BrowserTabEmbeddedReaderStore.clear(it) }
                 BrowserTabManager.updateActiveOmniboxLabel(raw)
                 // SPEC-120: always resolve search/host → URL (fixes net::ERROR on NTP).
-                val url = io.legado.app.browser.engine.resolveBrowserNavigationInput(
-                    raw,
-                    io.legado.app.browser.engine.BrowserNtpPrefs(context).searchEngine(),
-                )
+                val engine = io.legado.app.browser.engine.BrowserNtpPrefs(context).searchEngine()
+                val url = if (suggestion != null) {
+                    engine.buildSearchUrl(raw)
+                } else {
+                    io.legado.app.browser.engine.resolveBrowserNavigationInput(raw, engine)
+                }
                 if (url.isNotEmpty()) {
                     // Use the tab manager because a stale sessionActions.loadUrl on NTP
                     // can no-op after park/destroy and skip the ?: fallback.
@@ -405,12 +411,7 @@ private fun BrowserHomeTabBody(
         onOpenMy = onOpenMy,
         // SPEC-208/242: reader or toolbox fullscreen hides tab+omnibox chrome.
         chromeVisible = tabletChromeVisible,
-        // NTP/reader: pin chrome in layout. Web session: overlay for auto-hide (SPEC-130).
-        pinChromeInLayout = when {
-            readerHidesBrowserChrome || browserFullscreen -> false
-            else -> !logicalSessionActive || embeddedKind != null ||
-                !chromePrefs.autoHideTopBar
-        },
+        pinChromeInLayout = pinChromeInLayout,
         sidePanel = sidePanel,
         onSidePanelChange = { if (it == TabletSidePanel.Tabs) openTabletTabs() else sidePanel = it },
         onOpenUrl = { BrowserTabManager.openUserUrl(it) },
@@ -434,6 +435,7 @@ private fun BrowserHomeTabBody(
             ntp = {
                 Box(Modifier.fillMaxSize().onGloballyPositioned { homePreview.coordinates = it }) {
                     BrowserNtpScreen(
+                        searchSession = active?.id?.takeIf { showNtp && sidePanel == TabletSidePanel.None },
                         incognito = active?.incognito == true,
                         onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
                         onOpenUrl = { openUrl, inIncognito, label ->
@@ -482,6 +484,9 @@ private fun BrowserHomeTabBody(
                         BrowserTabManager.updateActiveMeta(pageUrl, title, sessionKey = tab.id)
                     },
                     tabletEmbedded = true,
+                    tabletChromeOverlay = tabletChromeVisible && !pinChromeInLayout,
+                    pageInteractionEnabled = logicalSessionActive && embeddedKind == null &&
+                        !browserFullscreen && !addressFocused,
                     // SPEC-306: an open side panel (tabs/bookmarks/history/toolbox/downloads)
                     // owns the system back gesture.
                     backGestureBlocked = sidePanel != TabletSidePanel.None,
@@ -546,7 +551,7 @@ private fun BrowserHomeTabBody(
         if (embeddedKind != null) exitKind = embeddedKind
         if (!overlayUrl.isNullOrBlank()) exitUrl = overlayUrl
         // SPEC-292: switching tabs must cut over immediately; keying by tab disposes the
-        // previous reader slide instead of playing its 220ms exit first.
+        // previous reader slide instead of playing its exit first.
         androidx.compose.runtime.key(active?.id) {
             EmbeddedReaderSlide(visible = showEmbeddedReader) {
                 val kind = exitKind
@@ -599,10 +604,10 @@ private fun EmbeddedReaderSlide(
                     wasVisible = true
                 }
                 rendered = true
-                offsetY.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                offsetY.animateTo(0f, NavMotion.timing(NavMotion.PushMs))
             } else if (rendered) {
                 wasVisible = false
-                offsetY.animateTo(fullHeight, tween(220, easing = FastOutSlowInEasing))
+                offsetY.animateTo(fullHeight, NavMotion.timing(NavMotion.PopMs))
                 rendered = false
             }
         }
@@ -631,7 +636,6 @@ private fun BrowserNtpSessionSwitch(
     // stage; pop just slides the session out to reveal the live NTP — no blank
     // frame during the slide and no NTP recomposition (JIT recompile) on exit.
     val scheme = LegadoTheme.colorScheme
-    val spec = tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing)
     val sessionState = remember {
         MutableTransitionState(!showNtp).apply { targetState = !showNtp }
     }
@@ -668,9 +672,9 @@ private fun BrowserNtpSessionSwitch(
                 .fillMaxSize()
                 .zIndex(1f),
             enter = if (tabsCovering) EnterTransition.None
-                else slideInHorizontally(animationSpec = spec) { it },
+                else NavMotion.enterChild(),
             exit = if (tabsCovering) ExitTransition.None
-                else slideOutHorizontally(animationSpec = spec) { it },
+                else NavMotion.exitChild(),
         ) {
             session()
         }
@@ -740,6 +744,7 @@ private fun PhoneBrowserHome(
             ntp = {
                 Box(Modifier.fillMaxSize().onGloballyPositioned { homePreview.coordinates = it }) {
                     BrowserNtpScreen(
+                        searchSession = sessionKey?.takeIf { showNtp && !showTabsOverlay },
                         incognito = incognito,
                         onIncognitoChange = { BrowserTabManager.setActiveIncognito(it) },
                         onOpenUrl = { openUrl, inIncognito, label ->
@@ -755,6 +760,7 @@ private fun PhoneBrowserHome(
                         onOpenTabs = openTabs,
                         onOpenAiChat = onOpenAiChat,
                         tabletLayout = false,
+                        homeVisible = showNtp && !showTabsOverlay,
                         onPhoneSearchActiveChange = onPhoneSearchActiveChange,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
@@ -789,6 +795,7 @@ private fun PhoneBrowserHome(
                             )
                         },
                         tabletEmbedded = false,
+                        pageInteractionEnabled = !showNtp,
                         // SPEC-306: the landscape tabs overlay owns the system back gesture.
                         backGestureBlocked = showTabsOverlay,
                     )

@@ -58,6 +58,7 @@ object BrowserTabPersist {
             val tabs = buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    if (o.optBoolean("incognito", false)) continue
                     add(
                         BrowserTab(
                             id = o.getString("id"),
@@ -69,7 +70,7 @@ object BrowserTabPersist {
                                 },
                             ),
                             title = clampText(o.optString("title")),
-                            incognito = o.optBoolean("incognito", false),
+                            incognito = false,
                             omniboxLabel = BrowserInputLimits.clampPersistedLabel(
                                 o.optString("omniboxLabel").takeIf {
                                     it.isNotBlank() && it != "null"

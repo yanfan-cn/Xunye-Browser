@@ -661,14 +661,6 @@ private fun MenuSettingsContent(
             updateBoolean(onIntent, MangaReaderSettingKey.MENU_BOTTOM_BAR_BLUR, it)
         },
     )
-    TinySwitchSettingItem(
-        title = stringResource(R.string.manga_reader_menu_top_bar_compact),
-        description = stringResource(R.string.manga_reader_menu_top_bar_compact_summary),
-        checked = settings.menuTopBarCompact,
-        onCheckedChange = {
-            updateBoolean(onIntent, MangaReaderSettingKey.MENU_TOP_BAR_COMPACT, it)
-        },
-    )
 }
 
 @Composable

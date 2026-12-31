@@ -14,7 +14,8 @@ import java.io.File
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26, 35])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26, 35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MangaImageDimensionsTest {
     private fun write(

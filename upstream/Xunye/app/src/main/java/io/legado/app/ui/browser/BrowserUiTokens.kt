@@ -49,7 +49,7 @@ object BrowserUiTokens {
     /** SPEC-072/088: liquid-glass NTP tint — light 0.4 / dark 0.35. */
     val NtpGlassOverlayLight = 0.4f
     val NtpGlassOverlayDark = 0.35f
-    /** SPEC-160: NTP top/bottom gradient scrim (no blur) — edge alpha. */
+    /** SPEC-344: phone portrait bottom navigation only. */
     val NtpScrimEdgeLight = 0.52f
     val NtpScrimEdgeDark = 0.62f
     val NtpScrimHeightTop = 96.dp
@@ -57,6 +57,15 @@ object BrowserUiTokens {
 
     fun ntpScrimEdgeAlpha(isDark: Boolean): Float =
         if (isDark) NtpScrimEdgeDark else NtpScrimEdgeLight
+
+    /** SPEC-342: fade in over the first 48dp of overlap with the controls. */
+    val NtpNewsFadeDistance = 48.dp
+
+    internal fun newsScrimProgress(cardTop: Float, barBottom: Float, fadeDistance: Float): Float {
+        if (!cardTop.isFinite() || barBottom <= 0f || fadeDistance <= 0f) return 0f
+        return ((barBottom - cardTop) / fadeDistance).coerceIn(0f, 1f)
+    }
+
     val NtpEngineMenuWidth = 140.dp
     val NtpEngineIconSize = 32.dp
     val NtpShortcutIconSize = 52.dp
@@ -66,6 +75,7 @@ object BrowserUiTokens {
     val CardCorner = 24.dp
     val ButtonCorner = 12.dp
     val TopBarHeight = 54.dp
+    val TabletChromeHeight = 40.dp + TopBarHeight
     val InputHeightLarge = 44.dp
     val InputHeightSmall = 32.dp
     val ControlLarge = 44.dp

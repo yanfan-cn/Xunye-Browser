@@ -3,8 +3,7 @@ package io.legado.app.browser.engine
 import android.content.Context
 import androidx.annotation.StringRes
 import io.legado.app.R
-import android.os.Handler
-import android.os.Looper
+import kotlinx.coroutines.withContext
 import android.util.Log
 import io.legado.app.help.LifecycleHelp
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +12,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.json.JSONArray
-import java.io.File
 
 /** SPEC-082: time range for clear-browsing-data. */
 enum class BrowserClearTimeRange(val storage: String, @StringRes val labelRes: Int) {
@@ -95,7 +93,7 @@ object BrowserClearDataHelper {
         categories: Set<BrowserClearCategory>,
         range: BrowserClearTimeRange,
     ) {
-        clearBlocking(context.applicationContext, categories, range)
+        withContext(Dispatchers.IO) { clearSelected(context.applicationContext, categories, range) }
     }
 
     fun summaryHistory(context: Context, range: BrowserClearTimeRange): String {
@@ -105,15 +103,7 @@ object BrowserClearDataHelper {
 
     fun summaryCookies(context: Context): String = context.getString(R.string.x_browser_clear_cookies_summary)
 
-    fun summaryCache(context: Context): String {
-        val bytes = estimateCacheBytes(context.applicationContext)
-        return if (bytes < 1024L * 1024L) {
-            context.getString(R.string.x_browser_clear_cache_small)
-        } else {
-            val mb = bytes / (1024L * 1024L)
-            context.getString(R.string.x_browser_clear_cache_size, mb)
-        }
-    }
+    fun summaryCache(context: Context): String = context.getString(R.string.x_browser_clear_cache_summary)
 
     fun summaryTabs(context: Context): String {
         val n = BrowserTabManager.tabs.value.size
@@ -145,7 +135,7 @@ object BrowserClearDataHelper {
                     if (prefs.clearOnExit) {
                         val cats = prefs.selectedCategories()
                         if (cats.isNotEmpty()) {
-                            runCatching { clearBlocking(app, cats, prefs.timeRange) }
+                            runCatching { clear(app, cats, prefs.timeRange) }
                                 .onFailure { Log.w(TAG, "clearOnExit failed: ${it.message}") }
                         }
                     }
@@ -155,7 +145,7 @@ object BrowserClearDataHelper {
         }
     }
 
-    private fun clearBlocking(
+    private suspend fun clearSelected(
         context: Context,
         categories: Set<BrowserClearCategory>,
         range: BrowserClearTimeRange,
@@ -165,6 +155,7 @@ object BrowserClearDataHelper {
             BrowseStore(context).clearHistoryInRange(since)
             // SPEC-177: search queries clear with browsing history.
             BrowserSearchHistoryStore(context).clearInRange(since)
+            BrowserContinueStore.clearInRange(since, context)
         }
         if (BrowserClearCategory.Passwords in categories) {
             clearJsonByAt(context, "browsesth_browser_passwords", since)
@@ -176,62 +167,18 @@ object BrowserClearDataHelper {
             clearJsonByAt(context, "browsesth_browser_site_settings", since)
         }
         if (BrowserClearCategory.Cache in categories) {
-            clearCacheDirs(context)
+            withContext(Dispatchers.Main.immediate) { BrowserSessionHolder.clearHttpCache(context) }
         }
         if (BrowserClearCategory.Cookies in categories) {
-            clearCookies()
+            withContext(Dispatchers.Main.immediate) { BrowserCookies.removeAllCookies() }
         }
         if (BrowserClearCategory.Tabs in categories) {
-            Handler(Looper.getMainLooper()).post {
+            withContext(Dispatchers.Main.immediate) {
                 // SPEC-282: clearing browsing data is a privacy wipe, so locks do not
                 // preserve tabs here.
                 BrowserTabManager.closeAll(keepLocked = false)
             }
         }
-    }
-
-    private fun clearCookies() {
-        try {
-            BrowserCookies.removeAllCookies()
-        } catch (t: Throwable) {
-            Log.w(TAG, "clear cookies: ${t.message}")
-        }
-        try {
-            BrowserCookies.removeAllCookies()
-        } catch (t: Throwable) {
-            Log.w(TAG, "clear private cookies: ${t.message}")
-        }
-    }
-
-    private fun clearCacheDirs(context: Context) {
-        val roots = listOf(
-            context.cacheDir,
-            context.codeCacheDir,
-            File(context.applicationInfo.dataDir, "cache"),
-            File(context.applicationInfo.dataDir, "app_webview"),
-            File(context.applicationInfo.dataDir, "app_bromium"),
-        )
-        roots.forEach { root ->
-            runCatching {
-                if (!root.exists()) return@runCatching
-                root.listFiles()?.forEach { child -> child.deleteRecursively() }
-            }
-        }
-    }
-
-    private fun estimateCacheBytes(context: Context): Long {
-        val roots = listOf(
-            context.cacheDir,
-            File(context.applicationInfo.dataDir, "app_webview"),
-            File(context.applicationInfo.dataDir, "app_bromium"),
-        )
-        return roots.sumOf { dirSize(it) }
-    }
-
-    private fun dirSize(file: File): Long {
-        if (!file.exists()) return 0L
-        if (file.isFile) return file.length()
-        return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
     }
 
     private fun clearJsonByAt(context: Context, prefsName: String, sinceMs: Long) {
@@ -250,8 +197,7 @@ object BrowserClearDataHelper {
             }
             prefs.edit().putString("items", kept.toString()).apply()
         } catch (t: Throwable) {
-            Log.w(TAG, "clear $prefsName: ${t.message}")
-            prefs.edit().putString("items", "[]").apply()
+            throw IllegalStateException("Cannot clear $prefsName", t)
         }
     }
 }

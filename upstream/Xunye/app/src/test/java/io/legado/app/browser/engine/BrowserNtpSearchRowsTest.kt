@@ -89,7 +89,7 @@ class BrowserNtpSearchRowsTest {
     }
 
     @Test
-    fun incognitoTypedQueryKeepsOnlyRemote() {
+    fun incognitoRejectsEvenStaleRemoteResults() {
         val rows = BrowserNtpSearchRows.compose(
             query = "风",
             incognito = true,
@@ -98,7 +98,7 @@ class BrowserNtpSearchRowsTest {
             history = listOf(page("https://h.example", "风语")),
             remoteTexts = listOf("风起洛阳"),
         )
-        assertEquals(listOf("风起洛阳"), rows.map { (it as BrowserNtpSearchRows.Row.Remote).text })
+        assertTrue(rows.isEmpty())
     }
 
     @Test

@@ -167,7 +167,7 @@ object BrowserTabManager {
         incognito: Boolean? = null,
         omniboxLabel: String? = null,
     ) {
-        if (_tabs.value.isEmpty()) {
+        if (activeTab() == null || (incognito != null && activeTab()?.incognito != incognito)) {
             openNewTab(url = url, incognito = incognito ?: false, select = true)
             val id = _activeId.value
             val label = omniboxLabel?.trim()?.takeIf { it.isNotEmpty() }
@@ -207,7 +207,6 @@ object BrowserTabManager {
                     it.copy(
                         url = url,
                         title = displayTitle(null, url, label ?: it.title),
-                        incognito = incognito ?: it.incognito,
                         omniboxLabel = label ?: it.omniboxLabel,
                         showHome = false,
                         navEpoch = it.navEpoch + 1L,
@@ -353,10 +352,7 @@ object BrowserTabManager {
         if (tabId == _activeId.value || list.size <= 1) {
             BrowserMediaSessionHooks.notifyWebContextLeft()
         }
-        BrowserTabEmbeddedReaderStore.clear(tabId)
-        BrowserTabThumbnailStore.remove(tabId)
-        appContext?.let { BrowserTabWebStateStore.remove(it, tabId) }
-        BrowserSessionHolder.destroyKey(tabId)
+        discardTab(tabId)
         if (list.size <= 1) {
             // SPEC-234: 不允许 0 标签——关最后一个后保底一个主页标签。
             resetToSingleHomeTab()
@@ -418,12 +414,7 @@ object BrowserTabManager {
         if (activeClosed) {
             BrowserMediaSessionHooks.notifyWebContextLeft()
         }
-        closable.forEach { tab ->
-            BrowserTabEmbeddedReaderStore.clear(tab.id)
-            BrowserTabThumbnailStore.remove(tab.id)
-            appContext?.let { BrowserTabWebStateStore.remove(it, tab.id) }
-            BrowserSessionHolder.destroyKey(tab.id)
-        }
+        closable.forEach { discardTab(it.id) }
         _tabs.value = survivors
         if (activeClosed) {
             _activeId.value = survivors.first().id
@@ -454,12 +445,7 @@ object BrowserTabManager {
         if (activeWasClosed) {
             BrowserMediaSessionHooks.notifyWebContextLeft()
         }
-        closable.forEach { tab ->
-            BrowserTabEmbeddedReaderStore.clear(tab.id)
-            BrowserTabThumbnailStore.remove(tab.id)
-            appContext?.let { ctx -> BrowserTabWebStateStore.remove(ctx, tab.id) }
-            BrowserSessionHolder.destroyKey(tab.id)
-        }
+        closable.forEach { discardTab(it.id) }
         if (returnHome) {
             if (!activeWasClosed) BrowserSessionHolder.parkActive()
             val home = BrowserTab(newId(), null, "", incognito, showHome = true)
@@ -528,16 +514,34 @@ object BrowserTabManager {
         persist()
     }
 
+    private fun discardTab(tabId: String) {
+        BrowserTabEmbeddedReaderStore.clear(tabId)
+        BrowserTabThumbnailStore.remove(tabId)
+        appContext?.let { BrowserTabWebStateStore.remove(it, tabId) }
+        BrowserSessionHolder.destroyKey(tabId)
+    }
+
+    /** A tab's privacy mode never changes. The UI confirms before requesting exit. */
     fun setActiveIncognito(incognito: Boolean) {
-        if (_tabs.value.isEmpty()) {
-            openNewTab(url = null, incognito = incognito, select = true)
+        if (activeTab()?.incognito == incognito) return
+        if (incognito) {
+            openNewTab(incognito = true)
             return
         }
-        val id = _activeId.value
-        _tabs.update { list ->
-            list.map { if (it.id == id) it.copy(incognito = incognito) else it }
+        val (privateTabs, regular) = _tabs.value.partition { it.incognito }
+        BrowserMediaSessionHooks.notifyWebContextLeft()
+        privateTabs.forEach { discardTab(it.id) }
+        val home = regular.lastOrNull {
+            it.showHome && it.url == null && it.omniboxLabel == null && !it.locked
         }
-        if (incognito) BrowserContinueStore.clear()
+        if (home == null) {
+            val fresh = BrowserTab(newId(), null, "", false, showHome = true)
+            _tabs.value = regular + fresh
+            _activeId.value = fresh.id
+        } else {
+            _tabs.value = regular
+            _activeId.value = home.id
+        }
         persist()
     }
 

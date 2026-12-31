@@ -191,7 +191,7 @@ class AwContentsHostView @JvmOverloads constructor(
         // SPEC-242: 浏览导航不再按站抬桌面 UA；播放端见 BrowserVideoMedia.playbackUserAgent。
         runOnChromeUi {
             pendingScrollFraction = null
-            webView?.loadUrl(url) ?: Log.w(TAG, "loadUrl before attach: $url")
+            webView?.loadUrl(url) ?: Log.w(TAG, "loadUrl before attach")
         }
     }
 
@@ -436,6 +436,10 @@ class AwContentsHostView @JvmOverloads constructor(
             draw(canvas)
             bmp
         }.getOrNull()
+    }
+
+    fun clearHttpCache() {
+        checkNotNull(webView).clearCache(true)
     }
 
     fun destroyContents() {

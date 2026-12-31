@@ -25,7 +25,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26, 35])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26, 35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BookHelpImageFileTest {
     private val book = Book(bookUrl = "book-image-contract", name = "Image contract")

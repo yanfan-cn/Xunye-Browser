@@ -3,39 +3,38 @@ package io.legado.app.ui.browser
 import android.graphics.Bitmap
 import android.graphics.Rect as ViewRect
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.positionInWindow
-import io.legado.app.browser.engine.BrowserSessionHolder
-import io.legado.app.ui.main.MainNavigator
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.legado.app.browser.engine.BrowserSessionHolder
 import io.legado.app.browser.engine.BrowserTab
 import io.legado.app.browser.engine.BrowserTabManager
 import io.legado.app.browser.engine.BrowserTabThumbnailStore
+import io.legado.app.ui.main.MainNavigator
+import io.legado.app.ui.main.NavMotion
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 
 internal class TabPositions {
     var root: LayoutCoordinates? = null
@@ -141,7 +140,7 @@ internal fun PhoneTabTransition(
         if (exiting) return@LaunchedEffect
         prepare(initial, webBounds(initial?.id))
         animation = scope.launch {
-            progress.animateTo(1f, tween(if (image == null) 190 else 245, easing = FastOutSlowInEasing))
+            progress.animateTo(1f, NavMotion.timing(if (image == null) NavMotion.TabFadeMs else NavMotion.PushMs))
             image = null
         }
     }
@@ -161,8 +160,12 @@ internal fun PhoneTabTransition(
             ) awaitWebBounds(selected.id) else null
             prepare(selected, readyViewport, openingCard = true)
         }
-        val duration = if (closingAll) 330 else if (image == null) 190 else 245
-        progress.animateTo(0f, tween((duration * progress.value).roundToInt(), easing = FastOutSlowInEasing))
+        val duration = when {
+            closingAll -> NavMotion.CloseAllTabsMs
+            image == null -> NavMotion.TabFadeMs
+            else -> NavMotion.PopMs
+        }
+        progress.animateTo(0f, NavMotion.timing(NavMotion.remainingMs(duration, progress.value)))
         MainNavigator.resetBackNavigationGuard()
         onBack()
         if (selected != null) onOpen()
@@ -217,7 +220,7 @@ internal fun PhoneTabTransition(
                 }
             } catch (cancelled: CancellationException) {
                 animation = scope.launch {
-                    progress.animateTo(1f, tween(155, easing = FastOutSlowInEasing))
+                    progress.animateTo(1f, NavMotion.timing(NavMotion.remainingMs(NavMotion.PopMs, 1f - progress.value)))
                     image = null
                     exiting = false
                 }

@@ -45,7 +45,6 @@ import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.browser.engine.BrowserClearDataHelper
 import io.legado.app.browser.engine.BrowserDownloadPaths
 import io.legado.app.browser.engine.BrowserDrawMode
-import io.legado.app.browser.engine.BrowserNtpNews
 import io.legado.app.browser.engine.BrowserReaderPrefs
 import io.legado.app.browser.engine.XunyeBromiumBootstrap
 import io.legado.app.browser.engine.StorageCacheAutoTrim
@@ -100,7 +99,19 @@ class App : Application(), SingletonImageLoader.Factory {
     private val backupGateway get() = get<BackupSettingsGateway>()
     private val readGateway get() = get<ReadSettingsGateway>()
 
+    private var isReaderRenderer = false
+
     override fun attachBaseContext(base: Context?) {
+        if (android.os.Build.VERSION.SDK_INT >= 28 &&
+            Application.getProcessName() == base?.packageName + ":reader_pages"
+        ) {
+            super.attachBaseContext(base)
+            isReaderRenderer = true
+            io.legado.app.browser.reader.WebReaderRenderService.directoryReady = runCatching {
+                android.webkit.WebView.setDataDirectorySuffix("reader_pages")
+            }.isSuccess
+            return
+        }
         // SPEC-020: unlock RecordingCanvas.drawWebViewFunctor before any class init touches it.
         BrowserDrawMode.applyEarlyExemptions()
         super.attachBaseContext(base)
@@ -111,6 +122,10 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onCreate() {
+        if (isReaderRenderer) {
+            super.onCreate()
+            return
+        }
         // 首行初始化设置快照层：同步预加载 DataStore（触发 SP 迁移），
         // 之后所有 getPref* 门面读取均为纯内存查找，须先于一切主题/配置读取
         AppConfigStore.init(this)
@@ -397,10 +412,6 @@ class App : Application(), SingletonImageLoader.Factory {
                 .collect {
                     withContext(Main) { ThemeConfigStore.initNightMode() }
                 }
-        }
-        // SPEC-098: warm NTP news cache as soon as process starts (when feed enabled).
-        Coroutine.async {
-            BrowserNtpNews.prefetchIfEnabled(this@App)
         }
         Coroutine.async {
             LogUtils.init(this@App)

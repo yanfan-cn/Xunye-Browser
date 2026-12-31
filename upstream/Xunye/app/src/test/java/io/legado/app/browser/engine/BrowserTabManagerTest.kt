@@ -7,6 +7,36 @@ import org.junit.Test
 
 class BrowserTabManagerTest {
     @Test
+    fun confirmedExitDropsAllPrivateTabsAndPreservesRegularPage() {
+        BrowserTabManager.openUrlInActive("https://example.org/normal", omniboxLabel = "normal")
+        BrowserTabManager.setTabLocked(BrowserTabManager.activeTabId.value, true)
+        BrowserTabManager.clearActiveToNtp()
+        val regular = BrowserTabManager.tabs.value
+        BrowserTabManager.setActiveIncognito(true)
+        val privateId = BrowserTabManager.activeTabId.value
+        BrowserTabManager.openUrlInActive("https://example.org/private", omniboxLabel = "private")
+        BrowserTabManager.setTabLocked(privateId, true)
+        BrowserTabManager.openNewTab("https://example.org/second", incognito = true)
+        assertEquals(2, BrowserTabManager.tabs.value.count { it.incognito })
+        assertEquals(regular, BrowserTabManager.tabs.value.filterNot { it.incognito })
+        BrowserTabManager.setActiveIncognito(false)
+        BrowserTabManager.updateActiveMeta("https://example.org/late", "late", privateId)
+        val home = requireNotNull(BrowserTabManager.activeTab())
+        assertTrue(home.showHome && !home.incognito && home.url == null && home.omniboxLabel == null)
+        assertEquals(regular + home, BrowserTabManager.tabs.value)
+    }
+
+    @Test
+    fun explicitModeSwitchNeverRelabelsExistingPage() {
+        val regular = BrowserTabManager.activeTab()
+        BrowserTabManager.openUrlInActive("https://example.org/private", incognito = true)
+        val privateTab = requireNotNull(BrowserTabManager.activeTab())
+        assertTrue(privateTab.incognito && privateTab.id != regular?.id)
+        BrowserTabManager.openUrlInActive("https://example.org/public", incognito = false)
+        assertEquals(privateTab, BrowserTabManager.tabs.value.single { it.incognito })
+    }
+
+    @Test
     fun closeSegmentAndGoHomePreservesLockedAndOtherSegment() {
         val locked = BrowserTabManager.activeTabId.value
         BrowserTabManager.setTabLocked(locked, true)

@@ -6,7 +6,6 @@
   </div>
 </template>
 <script setup lang="ts">
-import bookSourceConfig from '@/config/bookSourceEditConfig'
 import rssSourceConfig from '@/config/rssSourceEditConfig'
 import '@/assets/sourceeditor.css'
 import { useDark } from '@vueuse/core'
@@ -14,15 +13,8 @@ import type { SourceConfig } from '@/config/sourceConfig'
 
 useDark()
 
-let config: SourceConfig
-
-if (/bookSource/i.test(location.href)) {
-  config = bookSourceConfig as SourceConfig
-  document.title = '书源管理'
-} else {
-  config = rssSourceConfig as SourceConfig
-  document.title = '订阅源管理'
-}
+const config = rssSourceConfig as SourceConfig
+document.title = '订阅源管理'
 </script>
 <style lang="scss" scoped>
 .editor {

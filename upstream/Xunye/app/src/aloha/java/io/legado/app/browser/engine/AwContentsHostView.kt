@@ -274,7 +274,7 @@ class AwContentsHostView @JvmOverloads constructor(
         // SPEC-242: 浏览导航不再按站抬桌面 UA；播放端见 BrowserVideoMedia.playbackUserAgent。
         runOnChromeUi {
             pendingScrollFraction = null
-            awContents?.loadUrl(url) ?: Log.w(TAG, "loadUrl before attach: $url")
+            awContents?.loadUrl(url) ?: Log.w(TAG, "loadUrl before attach")
         }
     }
 
@@ -631,6 +631,10 @@ class AwContentsHostView @JvmOverloads constructor(
      * SPEC-221: pause rendering/timers before destroy to cut races when the user
      * rapidly taps/swipes while the host is being torn down (偶发闪退加固).
      */
+    fun clearHttpCache() {
+        checkNotNull(awContents).clearCache(true)
+    }
+
     fun destroyContents() {
         val contents = awContents ?: return
         runCatching { contents.onPause() }

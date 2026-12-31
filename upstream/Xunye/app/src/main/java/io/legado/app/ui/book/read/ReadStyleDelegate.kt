@@ -15,7 +15,6 @@ import io.legado.app.domain.gateway.ReadStyleMutation
 import io.legado.app.domain.gateway.ReadStyleStringKey
 import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.domain.model.settings.ThemeSettings
-import io.legado.app.domain.model.settings.isEyeProtectionConfigured
 import io.legado.app.model.ReadSessionState
 import io.legado.app.utils.hexString
 import io.legado.app.utils.postEvent
@@ -464,29 +463,12 @@ class ReadStyleDelegate(
     fun collectEyeProtectionSettings() {
         scope.launch {
             themeSettingsGateway.settings.collect { settings ->
-                host.updateState {
-                    it.copy(
-                        eyeProtection = EyeProtectionUiState(
-                            enabled = settings.eyeProtectionEnabled,
-                            intensity = settings.colorTemperature,
-                            autoNight = settings.eyeProtectionAutoNight,
-                            schedule = settings.eyeProtectionSchedule,
-                            startTime = settings.eyeProtectionStartTime,
-                            endTime = settings.eyeProtectionEndTime,
-                        )
-                    )
-                }
+                host.updateState { it.copy(eyeProtection = settings.readerEyeProtection()) }
             }
         }
     }
 
-    fun toggleEyeProtection() = updateEyeProtection {
-        if (it.isEyeProtectionConfigured) {
-            it.copy(eyeProtectionEnabled = false, eyeProtectionAutoNight = false)
-        } else {
-            it.copy(eyeProtectionEnabled = true)
-        }
-    }
+    fun toggleEyeProtection() = updateEyeProtection(ThemeSettings::toggledEyeProtection)
 
     fun updateEyeProtection(transform: (ThemeSettings) -> ThemeSettings) {
         scope.launch { themeSettingsGateway.update(transform) }

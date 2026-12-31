@@ -2175,6 +2175,7 @@ class ReadBookViewModel(
     private var closeReadBookKeepReadAloud = false
 
     private fun closeReadBook(keepReadAloud: Boolean = false) {
+        loadDelegate.closeWebSession()
         closeReadBookKeepReadAloud = keepReadAloud
         // SPEC-057: never prompt “放入书架”; exit directly.
         // SPEC-119: only delete true notShelf books; keep web reading books for 已读.
@@ -2660,6 +2661,7 @@ class ReadBookViewModel(
     }
 
     override fun onCleared() {
+        loadDelegate.closeWebSession()
         super.onCleared()
         if (BaseReadAloudService.isRun && BaseReadAloudService.pause) {
             ReadAloud.stop(context)

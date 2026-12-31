@@ -32,15 +32,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,22 +54,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
 import io.legado.app.R
 import io.legado.app.ui.book.read.ReadMenuSlider
+import io.legado.app.ui.book.read.rememberEyeProtectionActive
 import io.legado.app.ui.theme.LegadoTheme
+import io.legado.app.browser.engine.BrowserFormFactor
+import io.legado.app.ui.book.read.LocalReaderUnderBrowserChrome
+import io.legado.app.ui.theme.LocalAppUiConfiguration
 import io.legado.app.ui.theme.ProvideThemeOverride
 import io.legado.app.ui.theme.ThemeColorSpec
 import io.legado.app.ui.theme.ThemeResolver
 import io.legado.app.ui.theme.buildThemeOverrideState
 import io.legado.app.ui.widget.components.icon.AppIcons
-import io.legado.app.ui.widget.components.reader.ReaderMenuAction
 import io.legado.app.ui.widget.components.reader.ReaderMenuAnimatedBottom
 import io.legado.app.ui.widget.components.reader.ReaderMenuAnimatedTop
 import io.legado.app.ui.widget.components.reader.ReaderMenuDismissLayer
@@ -204,19 +208,22 @@ private fun MangaMenuTopBar(
     onIntent: (MangaReaderIntent) -> Unit,
     backdrop: Backdrop?,
 ) {
-    val chromeSurfaceStyle = io.legado.app.ui.theme.LocalAppUiConfiguration.current.theme.chromeSurfaceStyle
+    val chromeSurfaceStyle = LocalAppUiConfiguration.current.theme.chromeSurfaceStyle
     val topBarGlass = readerMenuLiquidGlassAvailable(backdrop, chromeSurfaceStyle)
-    val compact = state.settings.menuTopBarCompact
-    // 顶栏始终透明无表面背景，只显示胶囊与按钮（悬浮于漫画内容上）
+    val tablet = BrowserFormFactor.isTablet(LocalConfiguration.current)
+    // The tablet shell already has a status-bar spacer above the reader. Only
+    // consume that inset here, so any larger display cutout still gets its space.
+    val underShell = LocalReaderUnderBrowserChrome.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top
-                )
+            .then(
+                if (underShell) Modifier.consumeWindowInsets(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+                else Modifier,
             )
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .padding(horizontal = 16.dp)
+            .padding(top = if (tablet) 0.dp else 4.dp, bottom = 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -231,23 +238,13 @@ private fun MangaMenuTopBar(
                 onClick = { onIntent(MangaReaderIntent.BackPressed) },
             )
             MangaTitleCapsule(state, onIntent, glassEnabled = topBarGlass, backdrop = backdrop)
-            if (compact) {
-                MangaMenuIconButton(
-                    Symbols.MoreVert,
-                    stringResource(R.string.more_actions),
-                    glassEnabled = topBarGlass,
-                    backdrop = backdrop,
-                ) {
-                    onIntent(MangaReaderIntent.OpenSourceActions)
-                }
-            } else {
-                // 未精简时把换源/刷新/更多合并为胶囊，对齐阅读界面「合并顶栏按钮」的样式
-                MangaMenuMergedActions(
-                    onIntent = onIntent,
-                    glassEnabled = topBarGlass,
-                    backdrop = backdrop,
-                )
-            }
+            MangaMenuIconButton(
+                icon = Symbols.Refresh,
+                description = stringResource(R.string.refresh),
+                glassEnabled = topBarGlass,
+                backdrop = backdrop,
+                onClick = { onIntent(MangaReaderIntent.RefreshChapter) },
+            )
         }
     }
 }
@@ -314,98 +311,15 @@ private fun RowScope.MangaTitleCapsule(
     }
 }
 
-// ========== Merged Top Bar Actions ==========
-// 未精简顶栏时把换源/刷新/更多合并为一个胶囊，参考阅读界面「合并顶栏按钮」的样式。
-
-@Composable
-private fun MangaMenuMergedActions(
-    onIntent: (MangaReaderIntent) -> Unit,
-    glassEnabled: Boolean,
-    backdrop: Backdrop?,
-) {
-    val pillShape = RoundedCornerShape(50)
-    val tint = LegadoTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = Modifier
-            .height(40.dp)
-            .then(
-                if (glassEnabled) {
-                    Modifier.readerMenuLiquidGlass(
-                        backdrop = backdrop,
-                        shape = pillShape,
-                        surfaceBrush = readerMenuSurfaceBrush(
-                            style = ReaderMenuTintStyle.Fill,
-                            placement = ReaderMenuPlacement.Top,
-                            color = MangaMenuSurfaceColor,
-                            alpha = MangaMenuGlassAlpha,
-                        ),
-                        blurRadius = 32.dp,
-                        lensRadius = 24.dp,
-                        useLens = true,
-                        interactive = true,
-                    )
-                } else {
-                    Modifier
-                        .clip(pillShape)
-                        .background(MangaMenuButtonColor, pillShape)
-                }
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MergedMangaIconButton(
-            Symbols.Refresh,
-            tint,
-            stringResource(R.string.refresh),
-        ) { onIntent(MangaReaderIntent.RefreshChapter) }
-        MergedMangaDivider(tint)
-        MergedMangaIconButton(
-            Symbols.MoreVert,
-            tint,
-            stringResource(R.string.more_actions),
-        ) { onIntent(MangaReaderIntent.OpenSourceActions) }
-    }
-}
-
-@Composable
-private fun MergedMangaIconButton(
-    icon: MaterialSymbol,
-    tint: Color,
-    contentDescription: String?,
-    onClick: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(40.dp)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { contentDescription?.let { this.contentDescription = it } },
-    ) {
-        SymbolIcon(
-            symbol = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun MergedMangaDivider(tint: Color) {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height(20.dp)
-            .background(tint.copy(alpha = 0.15f))
-            .clearAndSetSemantics { }
-    )
-}
-
 // ========== Bottom Bar ==========
+
+// ReaderMenuAnimatedBottom centers the measured surface, including expanded settings.
+internal fun Modifier.mangaBottomBarFrame(tablet: Boolean, floating: Boolean): Modifier {
+    val width = fillMaxWidth(if (tablet) 0.7f else 1f)
+    if (!floating) return width
+    return width.navigationBarsPadding()
+        .padding(horizontal = if (tablet) 0.dp else 16.dp, vertical = 16.dp)
+}
 
 @Composable
 private fun MangaMenuBottomBar(
@@ -416,7 +330,7 @@ private fun MangaMenuBottomBar(
     hazeState: HazeState? = null,
 ) {
     // 悬浮底栏玻璃化表面；贴边底栏只玻璃化操作控件，和文章阅读菜单保持一致。
-    val chromeSurfaceStyle = io.legado.app.ui.theme.LocalAppUiConfiguration.current.theme.chromeSurfaceStyle
+    val chromeSurfaceStyle = LocalAppUiConfiguration.current.theme.chromeSurfaceStyle
     val glass = readerMenuLiquidGlassAvailable(backdrop, chromeSurfaceStyle)
     val floating = state.settings.menuBottomBarFloating
     val configOpen = state.settingsCategory != null
@@ -450,16 +364,7 @@ private fun MangaMenuBottomBar(
 
     Surface(
         modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (floating) {
-                    Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                } else {
-                    Modifier
-                }
-            )
+            .mangaBottomBarFrame(BrowserFormFactor.isTablet(LocalConfiguration.current), floating)
             .then(
                 when {
                     // 液态玻璃只用于悬浮底栏表面
@@ -581,48 +486,7 @@ private fun MangaMenuBottomBar(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        MangaMenuToolRow(
-                            buildList {
-                                add(
-                                ReaderMenuAction(
-                                    Symbols.List,
-                                    stringResource(R.string.chapter_list)
-                                ) {
-                                    onIntent(MangaReaderIntent.OpenCatalog)
-                                })
-                                add(
-                                ReaderMenuAction(
-                                    icon = Symbols.AutoMode,
-                                    description = if (state.autoReadEnabled) {
-                                        stringResource(R.string.stop)
-                                    } else {
-                                        stringResource(R.string.manga_reader_auto_short)
-                                    },
-                                    onClick = { onIntent(MangaReaderIntent.ToggleAutoRead) },
-                                    onLongClick = {
-                                        onIntent(
-                                            MangaReaderIntent.OpenSettings(
-                                                MangaReaderSettingsCategory.AUTO_READ
-                                            )
-                                        )
-                                    },
-                                )
-                                )
-                                add(
-                                ReaderMenuAction(
-                                    Symbols.Tune,
-                                    stringResource(R.string.manga_reader_page_settings)
-                                ) {
-                                    onIntent(
-                                        MangaReaderIntent.OpenSettings(
-                                            MangaReaderSettingsCategory.READER
-                                        )
-                                    )
-                                })
-                            },
-                            glassEnabled = glassOnControls,
-                            backdrop = backdrop,
-                        )
+                        MangaMenuToolRow(state, onIntent, glassOnControls, backdrop)
                     }
                 }
             }
@@ -632,26 +496,61 @@ private fun MangaMenuBottomBar(
 
 @Composable
 private fun MangaMenuToolRow(
-    actions: List<ReaderMenuAction>,
+    state: MangaReaderUiState,
+    onIntent: (MangaReaderIntent) -> Unit,
     glassEnabled: Boolean,
     backdrop: Backdrop?,
 ) {
+    val eye = state.eyeProtection
+    val eyeActive = rememberEyeProtectionActive(
+        enabled = eye.enabled,
+        autoNight = eye.autoNight,
+        isDark = LocalAppUiConfiguration.current.isDarkTheme,
+        schedule = eye.schedule,
+        startTime = eye.startTime,
+        endTime = eye.endTime,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        actions.forEach { action ->
-            MangaMenuIconButton(
-                icon = action.icon,
-                description = action.description,
-                glassEnabled = glassEnabled,
-                backdrop = backdrop,
-                onClick = action.onClick,
-                onLongClick = action.onLongClick,
-            )
-        }
+        MangaMenuIconButton(
+            icon = Symbols.List,
+            description = stringResource(R.string.chapter_list),
+            glassEnabled = glassEnabled,
+            backdrop = backdrop,
+            onClick = { onIntent(MangaReaderIntent.OpenCatalog) },
+        )
+        MangaMenuIconButton(
+            icon = Symbols.AutoMode,
+            description = stringResource(
+                if (state.autoReadEnabled) R.string.stop else R.string.manga_reader_auto_short
+            ),
+            glassEnabled = glassEnabled,
+            backdrop = backdrop,
+            onClick = { onIntent(MangaReaderIntent.ToggleAutoRead) },
+            onLongClick = {
+                onIntent(MangaReaderIntent.OpenSettings(MangaReaderSettingsCategory.AUTO_READ))
+            },
+        )
+        MangaMenuIconButton(
+            icon = Symbols.Visibility,
+            description = stringResource(R.string.eye_protection),
+            glassEnabled = glassEnabled,
+            backdrop = backdrop,
+            isSelected = eyeActive,
+            onClick = { onIntent(MangaReaderIntent.ToggleEyeProtection) },
+            onLongClick = { onIntent(MangaReaderIntent.OpenEyeProtection) },
+        )
+        MangaMenuIconButton(
+            icon = Symbols.Tune,
+            description = stringResource(R.string.manga_reader_page_settings),
+            glassEnabled = glassEnabled,
+            backdrop = backdrop,
+            onClick = { onIntent(MangaReaderIntent.OpenSettings(MangaReaderSettingsCategory.READER)) },
+        )
     }
 }
 
@@ -664,9 +563,14 @@ private fun MangaMenuIconButton(
     onLongClick: (() -> Unit)? = null,
     glassEnabled: Boolean = false,
     backdrop: Backdrop? = null,
+    isSelected: Boolean? = null,
     onClick: () -> Unit,
 ) {
-    val tint = LegadoTheme.colorScheme.onSurfaceVariant
+    val tint = if (isSelected == true) {
+        LegadoTheme.colorScheme.primary
+    } else {
+        LegadoTheme.colorScheme.onSurfaceVariant
+    }
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
@@ -711,12 +615,16 @@ private fun MangaMenuIconButton(
                     )
                 }
             )
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                if (isSelected != null) selected = isSelected
+            },
         contentAlignment = Alignment.Center,
     ) {
         SymbolIcon(
             symbol = icon,
             contentDescription = null,
+            filled = isSelected == true,
             tint = tint,
             modifier = Modifier.size(20.dp),
         )

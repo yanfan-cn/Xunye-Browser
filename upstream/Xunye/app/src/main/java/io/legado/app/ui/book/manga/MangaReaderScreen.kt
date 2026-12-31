@@ -106,6 +106,7 @@ import io.legado.app.ui.book.manga.config.MangaPageScaleType
 import io.legado.app.ui.book.manga.config.MangaScrollMode
 import io.legado.app.ui.book.manga.config.MangaWidePageMode
 import io.legado.app.ui.book.manga.config.MangaZoomStartPosition
+import io.legado.app.ui.book.read.sheet.EyeProtectionConfigSheet
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.button.series.MediumOutlinedButton
 import io.legado.app.ui.widget.components.progressIndicator.AppCircularProgressIndicator
@@ -283,9 +284,22 @@ fun MangaReaderScreen(
             ReaderStatusOverlay(state, onIntent)
         }
     }
-    if (state.activeSheet == MangaReaderSheet.SourceActions) {
-        MangaReaderSourceActionsSheet(state, onIntent)
-    }
+    EyeProtectionConfigSheet(
+        show = state.activeSheet == MangaReaderSheet.EyeProtection,
+        enabled = state.eyeProtection.enabled,
+        intensity = state.eyeProtection.intensity,
+        autoNight = state.eyeProtection.autoNight,
+        schedule = state.eyeProtection.schedule,
+        startTime = state.eyeProtection.startTime,
+        endTime = state.eyeProtection.endTime,
+        onDismissRequest = { onIntent(MangaReaderIntent.DismissSheet) },
+        onEnabledChange = { onIntent(MangaReaderIntent.EyeProtectionEnabledChanged(it)) },
+        onIntensityChange = { onIntent(MangaReaderIntent.EyeProtectionIntensityChanged(it)) },
+        onAutoNightChange = { onIntent(MangaReaderIntent.EyeProtectionAutoNightChanged(it)) },
+        onScheduleChange = { onIntent(MangaReaderIntent.EyeProtectionScheduleChanged(it)) },
+        onStartTimeChange = { onIntent(MangaReaderIntent.EyeProtectionStartTimeChanged(it)) },
+        onEndTimeChange = { onIntent(MangaReaderIntent.EyeProtectionEndTimeChanged(it)) },
+    )
     (state.activeSheet as? MangaReaderSheet.PageActions)?.let { sheet ->
         MangaReaderPageActionsSheet(sheet.companionPageKey != null, onIntent)
     }

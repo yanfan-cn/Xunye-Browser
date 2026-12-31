@@ -15,7 +15,8 @@ import org.robolectric.annotation.GraphicsMode
  * 带 `<blockquote>` 或 `<ul><li>` 的章节会整章崩掉。颜色在低版本上回落 `null`。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AndroidReaderHtmlSourceResolverApi26Test {
 

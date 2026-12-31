@@ -3,6 +3,7 @@ package io.legado.app.data.repository.manga
 import android.app.Application
 import io.legado.app.BuildConfig
 import io.legado.app.R
+import io.legado.app.browser.reader.WebMangaBookFactory
 import io.legado.app.data.AppDatabase
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -65,9 +66,13 @@ class MangaReaderDataRepository(
         inBookshelf: Boolean,
         chapterChanged: Boolean,
     ): OpenedMangaBook {
-        val book = bookUrl?.takeIf(String::isNotEmpty)?.let(database.bookDao::getBook)
-            ?: database.bookDao.lastReadBook
-            ?: throw NoStackTraceException(application.getString(R.string.no_book))
+        val target = WebMangaBookFactory.parseReaderTarget(bookUrl)
+        val book = if (target != null) {
+            database.bookDao.getBook(target.bookUrl)?.takeIf { it.origin == WebMangaBookFactory.ORIGIN }
+        } else {
+            bookUrl?.takeIf(String::isNotEmpty)?.let(database.bookDao::getBook)
+                ?: database.bookDao.lastReadBook
+        } ?: throw NoStackTraceException(application.getString(R.string.no_book))
         if (book.isLocal && !localBookExists(book)) {
             throw NoStackTraceException(application.getString(R.string.no_book))
         }
@@ -99,8 +104,10 @@ class MangaReaderDataRepository(
         val simulatedCount = if (book.readSimulating()) {
             book.simulatedTotalChapterNum()
         } else chapterCount
-        val safeChapter = book.durChapterIndex.coerceIn(0, (simulatedCount - 1).coerceAtLeast(0))
-        val newerProgress = if (!chapterChanged) findNewerProgress(book) else null
+        val requestedChapter = target?.chapterOverride(book, simulatedCount)
+        val safeChapter = requestedChapter
+            ?: book.durChapterIndex.coerceIn(0, (simulatedCount - 1).coerceAtLeast(0))
+        val newerProgress = if (!chapterChanged && requestedChapter == null) findNewerProgress(book) else null
         return OpenedMangaBook(
             book = MangaBookState(
                 bookUrl = book.bookUrl,
@@ -118,7 +125,7 @@ class MangaReaderDataRepository(
                 chapterTitles = database.bookChapterDao.getChapterList(book.bookUrl).map { it.title },
             ),
             chapterIndex = safeChapter,
-            pageIndex = book.durChapterPos.coerceAtLeast(0),
+            pageIndex = if (requestedChapter == null) book.durChapterPos.coerceAtLeast(0) else 0,
             chapterCount = simulatedCount,
             newerProgress = newerProgress,
         )

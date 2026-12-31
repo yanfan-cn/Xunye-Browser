@@ -20,6 +20,7 @@
     <string name="x_settings_video_player_prompt_desc">Show the video capsule automatically when a playable video appears</string>
     <string name="x_settings_video_floating_ball">Video floating ball</string>
     <string name="x_settings_video_floating_ball_desc">Show the floating ball directly when a video is detected</string>
+    <string name="x_settings_online_suggestions">Online search suggestions</string>
     <string name="x_settings_show_search_history">Show search history</string>
     <string name="x_settings_show_search_history_desc">Show the last 5 records in the search bar</string>
     <string name="x_settings_reader_mode">Reader mode</string>

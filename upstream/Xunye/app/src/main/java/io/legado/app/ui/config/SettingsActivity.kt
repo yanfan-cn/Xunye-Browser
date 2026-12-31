@@ -2,15 +2,6 @@ package io.legado.app.ui.config
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +12,6 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.metadata
 import androidx.navigation3.ui.NavDisplay
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.browser.engine.BrowserFormFactor
@@ -52,8 +42,8 @@ import io.legado.app.ui.main.MainRouteBrowserPrivacy
 import io.legado.app.ui.main.MainRouteSettings
 import io.legado.app.ui.main.MainRouteSettingsAi
 import io.legado.app.ui.main.MainRouteSettingsAiModelEdit
-import io.legado.app.ui.main.MainRouteSettingsAiProviderEdit
 import io.legado.app.ui.main.MainRouteSettingsAiPrompt
+import io.legado.app.ui.main.MainRouteSettingsAiProviderEdit
 import io.legado.app.ui.main.MainRouteSettingsAiSummary
 import io.legado.app.ui.main.MainRouteSettingsAiUsage
 import io.legado.app.ui.main.MainRouteSettingsBackup
@@ -68,6 +58,7 @@ import io.legado.app.ui.main.MainRouteSettingsRead
 import io.legado.app.ui.main.MainRouteSettingsTheme
 import io.legado.app.ui.main.MainRouteSettingsThemeManage
 import io.legado.app.ui.main.MainRouteSettingsTranslation
+import io.legado.app.ui.main.NavMotion
 import io.legado.app.ui.widget.components.privacy.PrivateVerifyGate
 
 /**
@@ -78,8 +69,7 @@ import io.legado.app.ui.widget.components.privacy.PrivateVerifyGate
  * 观感为「无动画、闪一下、卡顿」。
  *
  * 设置搬出后：进出转场交给系统窗口动画，MainActivity 全程保持渲染、不重组；
- * 设置族内部的层级（根→子页→孙页）由本 Activity 自己的 nav3 栈承载，转场沿用
- * 与原版一致的 Material Shared Axis（照抄 SPEC-162 的 metadata）。
+ * 设置族内部的层级（根→子页→孙页）由本 Activity 自己的 nav3 栈承载，内部统一用 NavMotion。
  *
  * 跨族跳转（阅读器/书源登录/书源编辑/网页）经 MainIntent 工厂走 Intent，
  * 与 SPEC-190 的阅读器 Activity 同一套模式。
@@ -114,11 +104,13 @@ class SettingsActivity : BaseComposeActivity() {
         }
         // SPEC-224: 废除导航转场玻璃抑制。
 
+        val stationary = NavMotion.liquidGlassActive()
         NavDisplay(
+            modifier = NavMotion.backdrop(stationary),
             backStack = backStack,
-            transitionSpec = { settingsSharedAxisPush() },
-            popTransitionSpec = { settingsSharedAxisPop() },
-            predictivePopTransitionSpec = { _ -> settingsSharedAxisPop() },
+            transitionSpec = { NavMotion.push(this, stationary) },
+            popTransitionSpec = { NavMotion.pop(stationary) },
+            predictivePopTransitionSpec = { _ -> NavMotion.pop(stationary) },
             entryProvider = settingsFamilyEntryProvider(
                 backStack = backStack,
                 onNavigateBack = { navigateBack() },
@@ -157,7 +149,7 @@ private fun settingsFamilyEntryProvider(
     backStack: MutableList<io.legado.app.ui.main.MainRoute>,
     onNavigateBack: () -> Unit,
 ) = entryProvider {
-    entry<MainRouteSettings>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettings> {
         val isTablet = BrowserFormFactor.isTablet(LocalConfiguration.current)
         if (isTablet) {
             TabletSettingsScreen(
@@ -203,7 +195,7 @@ private fun settingsFamilyEntryProvider(
         }
     }
 
-    entry<MainRouteSettingsBrowser>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsBrowser> {
         BrowserConfigScreen(
             onBackClick = onNavigateBack,
             onOpenClearBrowsingData = { backStack.add(MainRouteBrowserClearData) },
@@ -212,34 +204,34 @@ private fun settingsFamilyEntryProvider(
         )
     }
 
-    entry<MainRouteBrowserPrivacy>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteBrowserPrivacy> {
         BrowserPrivacyScreen(
             onBack = onNavigateBack,
             onOpenClearBrowsingData = { backStack.add(MainRouteBrowserClearData) },
         )
     }
 
-    entry<MainRouteBrowserPickBlock>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteBrowserPickBlock> {
         BrowserPickBlockScreen(
             onBack = onNavigateBack,
         )
     }
 
-    entry<MainRouteBrowserClearData>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteBrowserClearData> {
         BrowserClearDataScreen(
             onBack = onNavigateBack,
         )
     }
 
-    entry<MainRouteSettingsOther>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsOther> {
         OtherConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsRead>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsRead> {
         ReadConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsCover>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsCover> {
         CoverConfigRouteScreen(
             onBackClick = onNavigateBack,
             onNavigateToCoverAlbums = {
@@ -248,11 +240,11 @@ private fun settingsFamilyEntryProvider(
         )
     }
 
-    entry<MainRouteSettingsCoverAlbums>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsCoverAlbums> {
         CoverAlbumManageRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsTheme>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsTheme> {
         ThemeConfigRouteScreen(
             onBackClick = onNavigateBack,
             onNavigateToCustomTheme = { backStack.add(MainRouteSettingsCustomTheme) },
@@ -260,11 +252,11 @@ private fun settingsFamilyEntryProvider(
         )
     }
 
-    entry<MainRouteSettingsBackup>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsBackup> {
         BackupConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsAi>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsAi> {
         AiConfigRouteScreen(
             onBackClick = onNavigateBack,
             onNavigateToProviderEdit = { providerId ->
@@ -285,26 +277,26 @@ private fun settingsFamilyEntryProvider(
         )
     }
 
-    entry<MainRouteSettingsAiSummary>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsAiSummary> {
         AiSummaryConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsAiPrompt>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsAiPrompt> {
         AiPromptConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsAiUsage>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsAiUsage> {
         io.legado.app.ui.config.ai.AiUsageRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsAiProviderEdit>(metadata = settingsSharedAxisMetadata()) { route ->
+    entry<MainRouteSettingsAiProviderEdit> { route ->
         AiProviderEditRouteScreen(
             providerId = route.providerId,
             onBackClick = onNavigateBack,
         )
     }
 
-    entry<MainRouteSettingsAiModelEdit>(metadata = settingsSharedAxisMetadata()) { route ->
+    entry<MainRouteSettingsAiModelEdit> { route ->
         AiModelEditRouteScreen(
             providerId = route.providerId,
             modelProfileId = route.modelProfileId,
@@ -312,18 +304,18 @@ private fun settingsFamilyEntryProvider(
         )
     }
 
-    entry<MainRouteSettingsDownloadCache>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsDownloadCache> {
         DownloadCacheConfigRouteScreen(onBackClick = onNavigateBack)
     }
 
-    entry<MainRouteSettingsTranslation>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsTranslation> {
         TranslationConfigRouteScreen(
             onBackClick = onNavigateBack,
             onNavigateToAi = { backStack.add(MainRouteSettingsAi) },
         )
     }
 
-    entry<MainRouteSettingsPrivate>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsPrivate> {
         // 隐私设置页可以关掉三种验证时机，所以进入前要求确认身份（生物或密码）。
         // 只校验、不授予：进来一次不该顺带解锁私密内容。
         PrivateVerifyGate(onCancel = onNavigateBack) {
@@ -331,48 +323,13 @@ private fun settingsFamilyEntryProvider(
         }
     }
 
-    entry<MainRouteSettingsCustomTheme>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsCustomTheme> {
         CustomThemeRouteScreen(
             onBackClick = onNavigateBack,
         )
     }
 
-    entry<MainRouteSettingsThemeManage>(metadata = settingsSharedAxisMetadata()) {
+    entry<MainRouteSettingsThemeManage> {
         ThemeManageRouteScreen(onBackClick = onNavigateBack)
     }
 }
-
-/** 照抄 mainEntryProvider 的设置 Shared Axis（SPEC-162，对齐原版 legado / M3）。 */
-private fun AnimatedContentTransitionScope<*>.settingsSharedAxisPush() =
-    (slideInHorizontally(
-        animationSpec = tween(durationMillis = SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        initialOffsetX = { fullWidth -> fullWidth },
-    ) + fadeIn(
-        animationSpec = tween(durationMillis = SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    )) togetherWith (slideOutOfContainer(
-        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-        animationSpec = tween(durationMillis = SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        targetOffset = { fullWidth -> fullWidth / 4 },
-    ) + fadeOut(
-        animationSpec = tween(durationMillis = SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    ))
-
-private fun AnimatedContentTransitionScope<*>.settingsSharedAxisPop() =
-    (slideInHorizontally(
-        animationSpec = tween(durationMillis = SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        initialOffsetX = { fullWidth -> -fullWidth / 4 },
-    ) + fadeIn(
-        animationSpec = tween(durationMillis = SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    )) togetherWith (scaleOut(
-        targetScale = 0.8f,
-        animationSpec = tween(durationMillis = SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-    ) + fadeOut(animationSpec = tween(durationMillis = SettingsAxisFadeMs)))
-
-private fun settingsSharedAxisMetadata() = metadata {
-    put(NavDisplay.TransitionKey) { settingsSharedAxisPush() }
-    put(NavDisplay.PopTransitionKey) { settingsSharedAxisPop() }
-    put(NavDisplay.PredictivePopTransitionKey) { _ -> settingsSharedAxisPop() }
-}
-
-private const val SettingsAxisSlideMs = 300
-private const val SettingsAxisFadeMs = 210

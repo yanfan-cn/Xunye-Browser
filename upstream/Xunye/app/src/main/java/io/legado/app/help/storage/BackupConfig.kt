@@ -77,7 +77,6 @@ object BackupConfig {
     //数据库忽略key
     private const val dbKeyBookmark = "bookmark"
     private const val dbKeyBookGroup = "bookGroup"
-    private const val dbKeyBookSource = "bookSource"
     private const val dbKeyRssSource = "rssSource"
     private const val dbKeyRssStar = "rssStar"
     private const val dbKeyReplaceRule = "replaceRule"
@@ -96,7 +95,7 @@ object BackupConfig {
     private const val dbKeyServer = "server"
 
     val dbIgnoreKeys = arrayOf(
-        dbKeyBookmark, dbKeyBookGroup, dbKeyBookSource, dbKeyRssSource,
+        dbKeyBookmark, dbKeyBookGroup, dbKeyRssSource,
         dbKeyRssStar, dbKeyReplaceRule, dbKeyReadRecord, dbKeySearchHistory,
         dbKeySourceSub, dbKeyTxtTocRule, dbKeyHttpTts, dbKeyKeyboardAssists,
         dbKeyDictRule, dbKeyHomepageModules, dbKeyHomepageCustomSets,
@@ -106,7 +105,6 @@ object BackupConfig {
     val dbIgnoreTitle = arrayOf(
         appCtx.getString(R.string.bookmark),
         appCtx.getString(R.string.book_group),
-        appCtx.getString(R.string.book_source),
         appCtx.getString(R.string.rss_source),
         appCtx.getString(R.string.rss_star),
         appCtx.getString(R.string.replace_rule),

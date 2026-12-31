@@ -52,7 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -89,10 +92,14 @@ import kotlin.math.sign
 
 private val LocalFloatingBottomBarTabInteractive = staticCompositionLocalOf { true }
 
-/** SPEC-038: when false, items show press highlight instead of a sticky selection pill. */
+/** SPEC-038: the web toolbar only highlights the button under the finger. */
 private val LocalFloatingBottomBarPressOnly = staticCompositionLocalOf { false }
 
-val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
+private val LocalFloatingBottomBarSelectedTint = staticCompositionLocalOf { Color.Unspecified }
+
+// The web toolbar has press-only buttons and keeps its configured blur.
+internal fun floatingBarBlurRadius(persistentSelection: Boolean, configuredRadius: Int): Dp =
+    if (persistentSelection) 0.dp else configuredRadius.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -101,9 +108,13 @@ fun RowScope.FloatingBottomBarItem(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val scale = LocalFloatingBottomBarTabScale.current
+    val selectedTint = LocalFloatingBottomBarSelectedTint.current
+    val selectionFilter = remember(selected, selectedTint) {
+        if (selected && selectedTint != Color.Unspecified) ColorFilter.tint(selectedTint) else null
+    }
     val interactive = enabled && LocalFloatingBottomBarTabInteractive.current
     val pressOnly = LocalFloatingBottomBarPressOnly.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -148,10 +159,10 @@ fun RowScope.FloatingBottomBarItem(
             .fillMaxHeight()
             .weight(1f)
             .graphicsLayer {
-                val currentScale = scale()
                 val pressScale = if (pressOnly && pressed) 0.92f else 1f
-                scaleX = currentScale * pressScale
-                scaleY = currentScale * pressScale
+                scaleX = pressScale
+                scaleY = pressScale
+                colorFilter = selectionFilter
             },
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -177,7 +188,7 @@ fun FloatingBottomBar(
     persistentSelection: Boolean = true,
     /** Outer capsule / row height. Main shell 64dp; web chrome 48dp (SPEC-103). */
     barHeight: Dp = 64.dp,
-    /** Selection sampling layer + sticky pill height. Main shell 56dp (SPEC-103). */
+    /** Sticky selection height. Main shell 56dp (SPEC-103). */
     indicatorHeight: Dp = 56.dp,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -197,11 +208,11 @@ fun FloatingBottomBar(
     val chromeStyle = io.legado.app.ui.theme.ChromeSurfaceStylePolicy.resolve(
         themeSettings.chromeSurfaceStyle,
     )
-    val liquidActive = isBlurEnabled &&
+    val liquidRequested = isBlurEnabled &&
         chromeStyle == io.legado.app.ui.theme.ChromeSurfaceStyle.LiquidGlass &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        // SPEC-148 R3: 就绪门闸——ready 前整条底栏走半透明 fallback（surfaceAlpha 分支已含 0.42）
-        io.legado.app.ui.theme.GlassReadiness.ready
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    // SPEC-148: defer the shaders, keeping the same single foreground from the first frame.
+    val liquidActive = liquidRequested && io.legado.app.ui.theme.GlassReadiness.ready
     val surfaceAlpha = when (chromeStyle) {
         io.legado.app.ui.theme.ChromeSurfaceStyle.LiquidGlass ->
             if (liquidActive) themeSettings.bottomBarBlurAlpha / 100f else 0.42f
@@ -215,7 +226,10 @@ fun FloatingBottomBar(
         LegadoTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
     }
 
-    val tabsBackdrop = rememberLayerBackdrop()
+    val glassNavigation = liquidRequested && persistentSelection
+    val blurRadius = floatingBarBlurRadius(persistentSelection, themeSettings.bottomBarBlurRadius)
+    // The filled style keeps its existing tinted selection layer.
+    val tabsBackdrop = if (persistentSelection && !glassNavigation) rememberLayerBackdrop() else null
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
@@ -326,27 +340,25 @@ fun FloatingBottomBar(
 
     CompositionLocalProvider(
         LocalFloatingBottomBarPressOnly provides !persistentSelection,
-    ) {
-    Box(
-        modifier = modifier.width(IntrinsicSize.Min),
-        contentAlignment = Alignment.CenterStart
+        LocalFloatingBottomBarSelectedTint provides
+            if (glassNavigation && !hasCustomIcons) accentColor else Color.Unspecified,
     ) {
         Box(
-            Modifier
+            modifier = modifier.width(IntrinsicSize.Min),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            val compactClip = if (compactProgress > 0f) Modifier.clip(ContinuousCapsule) else Modifier
+            val barPosition = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = panelOffset }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
+            val barSurface = Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { ContinuousCapsule },
                     effects = {
                         if (liquidActive) {
                             vibrancy()
-                            blur(themeSettings.bottomBarBlurRadius.toFloat().dp.toPx())
+                            if (blurRadius > 0.dp) blur(blurRadius.toPx())
                             lens(
                                 themeSettings.bottomBarLensRadius.dp.toPx(),
                                 themeSettings.bottomBarLensRadius.dp.toPx()
@@ -378,68 +390,33 @@ fun FloatingBottomBar(
                         Modifier
                     }
                 )
-                .height(barHeight)
-                .then(if (compactProgress > 0f) Modifier.clip(ContinuousCapsule) else Modifier),
-        ) {
-            Row(
-                Modifier
-                    .then(
-                        if (expandedWidth != null) Modifier
-                            .wrapContentWidth(
-                                Alignment.Start,
-                                unbounded = true
-                            )
-                            .requiredWidth(expandedWidth) else Modifier
-                    )
-                    .height(barHeight)
-                    .onGloballyPositioned { coords ->
-                        totalWidthPx = coords.size.width.toFloat()
-                        tabWidthPx = (totalWidthPx - with(density) { 8.dp.toPx() }) / tabsCount
-                    }
-                    .graphicsLayer { alpha = navigationAlpha }
-                    .then(if (compactProgress > 0f) Modifier.clearAndSetSemantics {} else Modifier)
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-        }
 
-        CompositionLocalProvider(
-            LocalFloatingBottomBarTabScale provides {
-                if (liquidActive) {
-                    lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-                } else {
-                    1f
+            val showIndicator = persistentSelection && tabWidthPx > 0f
+            // Share the exact position between the glass below the icons and its touch target above.
+            val indicatorPosition = Modifier
+                .align(Alignment.CenterStart)
+                .padding(horizontal = 4.dp)
+                .graphicsLayer {
+                    alpha = navigationAlpha
+                    val offset = dampedDragAnimation.value * tabWidthPx
+                    translationX = panelOffset + (if (isLtr) offset else -offset)
                 }
-            },
-            LocalFloatingBottomBarTabInteractive provides false,
-        ) {
-            Row(
+            val indicatorSize = Modifier
+                .height(indicatorHeight)
+                .width(with(density) { tabWidthPx.toDp() })
+            val indicatorSurface = if (showIndicator) {
                 Modifier
-                    .then(
-                        if (expandedWidth != null) Modifier
-                            .wrapContentWidth(
-                                Alignment.Start,
-                                unbounded = true
-                            )
-                            .requiredWidth(expandedWidth) else Modifier
-                    )
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer { translationX = panelOffset }
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = if (tabsBackdrop != null) {
+                            rememberCombinedBackdrop(backdrop, tabsBackdrop)
+                        } else {
+                            backdrop
+                        },
                         shape = { ContinuousCapsule },
                         effects = {
                             if (liquidActive) {
                                 val progress = dampedDragAnimation.pressProgress
-                                vibrancy()
-                                blur(themeSettings.bottomBarBlurRadius.toFloat().dp.toPx())
-                                lens(
-                                    themeSettings.bottomBarLensRadius.dp.toPx() * progress,
-                                    themeSettings.bottomBarLensRadius.dp.toPx() * progress
-                                )
+                                lens(10f.dp.toPx() * progress, 14f.dp.toPx() * progress, true)
                             }
                         },
                         highlight = {
@@ -451,129 +428,169 @@ fun FloatingBottomBar(
                                 }
                             )
                         },
-                        onDrawSurface = { drawRect(containerColor) }
-                    )
-                    .then(
-                        if (liquidActive && interactiveHighlight != null) {
-                            interactiveHighlight.modifier
-                        } else {
-                            Modifier
+                        shadow = {
+                            Shadow(alpha = if (liquidActive) dampedDragAnimation.pressProgress else 0f)
+                        },
+                        innerShadow = {
+                            InnerShadow(
+                                radius = 8f.dp * dampedDragAnimation.pressProgress,
+                                alpha = if (liquidActive) dampedDragAnimation.pressProgress else 0f
+                            )
+                        },
+                        layerBlock = {
+                            if (liquidActive) {
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY
+                                val velocity = dampedDragAnimation.velocity / 10f
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            }
+                        },
+                        onDrawSurface = {
+                            if (glassNavigation) drawRect(containerColor)
+                            val progress =
+                                if (liquidActive) dampedDragAnimation.pressProgress else 0f
+                            drawRect(
+                                color = if (isInLightTheme) {
+                                    Color.Black.copy(0.1f)
+                                } else {
+                                    Color.White.copy(0.1f)
+                                },
+                                alpha = 1f - progress
+                            )
+                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
                         }
                     )
-                    // SPEC-103: selection / indicator sampling layer (main 56; web chrome matches bar).
-                    .height(indicatorHeight)
-                    .padding(horizontal = 4.dp)
-                    .then(
-                        if (hasCustomIcons) Modifier
-                        else Modifier.graphicsLayer(colorFilter = ColorFilter.tint(accentColor))
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
-            )
-        }
+            } else Modifier
 
-        // SPEC-038: browser chrome uses press-only items; skip sticky selection pill.
-        if (tabWidthPx > 0f && persistentSelection) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .then(if (compactProgress > 0f) Modifier.clip(ContinuousCapsule) else Modifier)
-            ) {
+            // Only the glass moves and refracts. Neither layer can sample the navigation content.
+            if (glassNavigation) {
                 Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            alpha = navigationAlpha
-                            val contentWidth = totalWidthPx - with(density) { 8.dp.toPx() }
-                            val singleTabWidth = contentWidth / tabsCount
-                            val progressOffset = dampedDragAnimation.value * singleTabWidth
+                    barPosition.softwareGlassSurface(containerColor)
+                        .then(barSurface).height(barHeight).then(compactClip)
+                )
+                if (showIndicator) {
+                    Box(Modifier.matchParentSize().then(compactClip)) {
+                        val selection = if (isInLightTheme) Color.Black else Color.White
+                        Box(
+                            indicatorPosition.softwareGlassSurface(selection.copy(alpha = 0.1f))
+                                .then(indicatorSurface).then(indicatorSize)
+                        )
+                    }
+                }
+            }
 
-                            translationX = if (isLtr) {
-                                progressOffset + panelOffset
-                            } else {
-                                -progressOffset + panelOffset
-                            }
-                        }
+            Box(
+                barPosition
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .then(if (glassNavigation) Modifier else barSurface)
+                    .height(barHeight)
+                    .then(compactClip),
+            ) {
+                Row(
+                    Modifier
                         .then(
-                            if (compactProgress <= 0f && liquidActive && interactiveHighlight != null) {
-                                interactiveHighlight.gestureModifier
-                            } else {
-                                Modifier
-                            }
+                            if (expandedWidth != null) Modifier
+                                .wrapContentWidth(
+                                    Alignment.Start,
+                                    unbounded = true
+                                )
+                                .requiredWidth(expandedWidth) else Modifier
                         )
-                        .then(if (compactProgress <= 0f && enableDragSwitch) dampedDragAnimation.modifier else Modifier)
-                        .drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                            shape = { ContinuousCapsule },
-                            effects = {
-                                if (liquidActive) {
-                                    val progress = dampedDragAnimation.pressProgress
-                                    lens(10f.dp.toPx() * progress, 14f.dp.toPx() * progress, true)
-                                }
-                            },
-                            highlight = {
-                                Highlight.Default.copy(
-                                    alpha = if (liquidActive) {
-                                        dampedDragAnimation.pressProgress
-                                    } else {
-                                        0f
-                                    }
-                                )
-                            },
-                            shadow = {
-                                Shadow(alpha = if (liquidActive) dampedDragAnimation.pressProgress else 0f)
-                            },
-                            innerShadow = {
-                                InnerShadow(
-                                    radius = 8f.dp * dampedDragAnimation.pressProgress,
-                                    alpha = if (liquidActive) dampedDragAnimation.pressProgress else 0f
-                                )
-                            },
-                            layerBlock = {
-                                if (liquidActive) {
-                                    scaleX = dampedDragAnimation.scaleX
-                                    scaleY = dampedDragAnimation.scaleY
-                                    val velocity = dampedDragAnimation.velocity / 10f
-                                    scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                    scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                                }
-                            },
-                            onDrawSurface = {
-                                val progress =
-                                    if (liquidActive) dampedDragAnimation.pressProgress else 0f
-                                drawRect(
-                                    color = if (isInLightTheme) {
-                                        Color.Black.copy(0.1f)
-                                    } else {
-                                        Color.White.copy(0.1f)
-                                    },
-                                    alpha = 1f - progress
-                                )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                            }
-                        )
-                        // SPEC-103: sticky selection pill matches indicator layer height.
-                        .height(indicatorHeight)
-                        .width(with(density) { ((totalWidthPx - 8.dp.toPx()) / tabsCount).toDp() })
+                        .height(barHeight)
+                        .onGloballyPositioned { coords ->
+                            totalWidthPx = coords.size.width.toFloat()
+                            tabWidthPx = (totalWidthPx - with(density) { 8.dp.toPx() }) / tabsCount
+                        }
+                        .graphicsLayer { alpha = navigationAlpha }
+                        .then(if (compactProgress > 0f) Modifier.clearAndSetSemantics {} else Modifier)
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content,
                 )
             }
-        }
-        // 菜单位于根容器最上层，背景采样与指示器不参与它的触摸命中。
-        if (compactProgress > 0f) {
-            IconButton(
-                onClick = onRestoreNavigation,
-                enabled = compactProgress > 0.35f,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(barHeight)
-                    .graphicsLayer { alpha = menuAlpha },
-            ) {
-                SymbolIcon(Symbols.Menu, stringResource(R.string.home_capsule_restore_navigation),
-                    tint = LegadoTheme.colorScheme.onSurface
-                )
+
+            if (tabsBackdrop != null) {
+                CompositionLocalProvider(LocalFloatingBottomBarTabInteractive provides false) {
+                    Row(
+                        Modifier
+                            .then(
+                                if (expandedWidth != null) Modifier
+                                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                                    .requiredWidth(expandedWidth) else Modifier
+                            )
+                            .clearAndSetSemantics {}
+                            .alpha(0f)
+                            .layerBackdrop(tabsBackdrop)
+                            .graphicsLayer { translationX = panelOffset }
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { ContinuousCapsule },
+                                effects = {},
+                                highlight = { Highlight.Default.copy(alpha = 0f) },
+                                onDrawSurface = { drawRect(containerColor) }
+                            )
+                            .height(indicatorHeight)
+                            .padding(horizontal = 4.dp)
+                            .then(
+                                if (hasCustomIcons) Modifier
+                                else Modifier.graphicsLayer(colorFilter = ColorFilter.tint(accentColor))
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = content
+                    )
+                }
+            }
+
+            // Web chrome is press-only. The glass touch target draws no pixels of its own.
+            if (showIndicator) {
+                Box(Modifier.matchParentSize().then(compactClip)) {
+                    Box(
+                        indicatorPosition
+                            .then(
+                                if (compactProgress <= 0f && interactiveHighlight != null) {
+                                    interactiveHighlight.gestureModifier
+                                } else Modifier
+                            )
+                            .then(
+                                if (compactProgress <= 0f && enableDragSwitch) {
+                                    dampedDragAnimation.modifier
+                                } else Modifier
+                            )
+                            .then(if (glassNavigation) Modifier else indicatorSurface)
+                            .then(indicatorSize)
+                    )
+                }
+            }
+            // 菜单位于根容器最上层，背景采样与指示器不参与它的触摸命中。
+            if (compactProgress > 0f) {
+                IconButton(
+                    onClick = onRestoreNavigation,
+                    enabled = compactProgress > 0.35f,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(barHeight)
+                        .graphicsLayer { alpha = menuAlpha },
+                ) {
+                    SymbolIcon(Symbols.Menu, stringResource(R.string.home_capsule_restore_navigation),
+                        tint = LegadoTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }
+}
+
+// Only for the two decorative layers behind navigation. Bitmap canvases cannot draw
+// the AGSL highlights. The icons, labels and gesture targets are separate siblings.
+private fun Modifier.softwareGlassSurface(tint: Color): Modifier = drawWithContent {
+    if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+        drawContent()
+    } else {
+        drawOutline(ContinuousCapsule.createOutline(size, layoutDirection, this), tint)
     }
 }

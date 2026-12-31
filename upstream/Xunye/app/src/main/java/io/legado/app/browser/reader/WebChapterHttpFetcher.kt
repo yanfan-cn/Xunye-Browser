@@ -3,19 +3,16 @@ package io.legado.app.browser.reader
 import com.google.gson.JsonParser
 import io.legado.app.R
 import io.legado.app.utils.GSON
-import io.legado.app.utils.fromJsonObject
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.regex.Pattern
 import splitties.init.appCtx
 
-/** HTTP fetch helpers for browsesth web chapters (SPEC-015). */
+/** Decodes page evidence and article HTML. Only WebPublicHttp performs public requests. */
 object WebChapterHttpFetcher {
 
     data class TocChapter(
         val title: String,
         val url: String,
-        val adapterPath: String = "",
     )
     data class TocResult(
         val seriesUrl: String,
@@ -23,6 +20,10 @@ object WebChapterHttpFetcher {
         val prevChapter: String = "",
         val nextChapter: String = "",
         val catalogHint: String = "",
+        val nextPage: String = "",
+        val pages: List<String> = emptyList(),
+        val pendingStrip: Boolean = false,
+        val chapterButtons: Boolean = false,
     )
 
     data class ExpandResult(
@@ -59,11 +60,25 @@ object WebChapterHttpFetcher {
         }
     }
 
-    fun parseToc(raw: String?): TocResult? {
+    fun parseToc(raw: String?, directoryUrl: String? = null): TocResult? {
         if (raw.isNullOrBlank() || raw == "null") return null
         val json = unwrap(raw) ?: return null
         return try {
             val o = JsonParser.parseString(json).asJsonObject
+            if (o.has("links")) {
+                val url = o.get("current").asString
+                if (directoryUrl != null && WebSerial.key(directoryUrl) != WebSerial.key(url)) return null
+                val links = o.getAsJsonArray("links").take(6000).map {
+                    val a = it.asJsonArray
+                    WebSerial.Link(a[0].asString, a[1].asString, a[2].asBoolean, a[3].asString)
+                }
+                return WebSerial.inspect(url, o.get("title")?.asString.orEmpty(), links, directoryUrl != null)
+                    .copy(
+                        pendingStrip = o.get("pendingStrip")?.asBoolean == true,
+                        chapterButtons = o.get("chapterButtons")?.asBoolean == true,
+                    )
+            }
+            if (directoryUrl != null) return null
             val list = mutableListOf<TocChapter>()
             o.getAsJsonArray("chapters")?.forEach { el ->
                 if (!el.isJsonObject) return@forEach
@@ -88,81 +103,6 @@ object WebChapterHttpFetcher {
             )
         } catch (_: Throwable) {
             null
-        }
-    }
-
-    /** Fetch remote HTML and pull http(s) image URLs (manga chapter body). */
-    fun fetchMangaChapterHtml(chapterUrl: String, connectTimeoutMs: Int = 8000): String {
-        val html = fetchText(chapterUrl, connectTimeoutMs) ?: return ""
-        val rawUrls = extractImageUrls(html, chapterUrl)
-        val candidates = rawUrls.map { WebMangaImageFilter.Candidate(url = it) }
-        val withBytes = enrichBytes(candidates, maxProbes = 40)
-        val urls = WebMangaImageFilter.filter(withBytes).map { it.url }.distinct()
-        if (urls.isEmpty()) return ""
-        return urls.joinToString("\n") { u ->
-            val safe = u.replace("\"", "&quot;")
-            """<img src="$safe">"""
-        }
-    }
-
-    private fun enrichBytes(
-        candidates: List<WebMangaImageFilter.Candidate>,
-        maxProbes: Int,
-    ): List<WebMangaImageFilter.Candidate> {
-        return candidates.mapIndexed { index, c ->
-            if (index >= maxProbes) return@mapIndexed c
-            val len = runCatching { headContentLength(c.url) }.getOrDefault(-1L)
-            if (len >= 0) c.copy(bytes = len) else c
-        }
-    }
-
-    private fun headContentLength(url: String): Long {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "HEAD"
-            instanceFollowRedirects = true
-            connectTimeout = 2500
-            readTimeout = 2500
-            setRequestProperty("Accept", "image/*,*/*")
-        }
-        return try {
-            conn.responseCode
-            conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    fun fetchNovelChapterText(chapterUrl: String, connectTimeoutMs: Int = 8000): String {
-        val html = fetchText(chapterUrl, connectTimeoutMs) ?: return ""
-        return extractArticleText(html)
-    }
-
-    /** SPEC-041: neighbor chapters keep in-body images for mixed layout. */
-    fun fetchNovelChapterHtml(chapterUrl: String, connectTimeoutMs: Int = 8000): String {
-        val html = fetchText(chapterUrl, connectTimeoutMs) ?: return ""
-        val mixed = extractArticleHtml(html, chapterUrl)
-        return mixed.ifBlank { extractArticleText(html) }
-    }
-
-    fun fetchText(url: String, connectTimeoutMs: Int): String? {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = connectTimeoutMs
-            readTimeout = connectTimeoutMs
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36",
-            )
-            setRequestProperty("Accept", "text/html,application/xhtml+xml")
-        }
-        return try {
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            conn.disconnect()
         }
     }
 

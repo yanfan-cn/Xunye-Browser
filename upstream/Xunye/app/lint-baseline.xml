@@ -877,8 +877,6 @@
     </issue>
 
     <issue
-
-    <issue
         id="NewerVersionAvailable"
         message="A newer version of org.jetbrains.kotlin.plugin.compose than 2.4.0 is available: 2.4.10"
         errorLine1="kotlin = &quot;2.4.0&quot;"

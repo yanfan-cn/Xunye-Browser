@@ -1,6 +1,9 @@
 package io.legado.app.data.repository.manga
 
 import io.legado.app.R
+import io.legado.app.browser.reader.WebMangaBookFactory
+import io.legado.app.browser.reader.WebReaderSession
+import io.legado.app.data.appDb
 import io.legado.app.domain.gateway.MangaReaderDataGateway
 import io.legado.app.domain.gateway.MangaReaderSession
 import io.legado.app.domain.model.manga.MangaChapterState
@@ -40,6 +43,7 @@ class DefaultMangaReaderSession(
     private var loadJob = SupervisorJob(sessionJob)
     private var loadScope = CoroutineScope(loadJob + ioDispatcher)
     private var presentationJob: Job? = null
+    private var webSession: WebReaderSession? = null
     private var scheduledProgressPersistJob: Job? = null
     private var lastProgressPersistAt = 0L
     private val commands = Channel<MangaSessionCommand>(Channel.UNLIMITED)
@@ -133,6 +137,8 @@ class DefaultMangaReaderSession(
     }
 
     private suspend fun open(command: MangaSessionCommand.Open) {
+        webSession?.close()
+        webSession = null
         resetLoadScope()
         presentationJob?.cancel()
         cancelScheduledProgressPersist()
@@ -180,7 +186,12 @@ class DefaultMangaReaderSession(
             if (_state.value.resumed) {
                 withContext(ioDispatcher) { dataGateway.resume(opened.book.bookUrl) }
             }
-            loadWindow(opened.chapterIndex)
+            if (opened.book.sourceOrigin == WebMangaBookFactory.ORIGIN) {
+                webSession = withContext(ioDispatcher) {
+                    appDb.bookDao.getBook(opened.book.bookUrl)?.let { WebReaderSession.attach(it, opened.chapterIndex) }
+                }
+            }
+            if (webSession == null) loadWindow(opened.chapterIndex) else loadChapter(opened.chapterIndex)
         }.onFailure { error ->
             val message = error.localizedMessage.orEmpty()
             _state.value = _state.value.copy(openError = message)
@@ -234,6 +245,7 @@ class DefaultMangaReaderSession(
             currentChapter = target,
             nextChapter = if (movingForward) MangaChapterState.Empty else state.currentChapter,
         )
+        webSession?.let { WebReaderSession.visible(it.bookUrl, command.chapterIndex) }
         if (movingForward) loadChapter(command.chapterIndex + 1)
         else loadChapter(command.chapterIndex - 1)
         retainChapterResources(command.chapterIndex)
@@ -290,6 +302,35 @@ class DefaultMangaReaderSession(
         if (chapterState is MangaChapterState.Ready &&
             command.token.chapterIndex == _state.value.chapterIndex
         ) {
+            webSession?.let { session ->
+                val visible = _state.value.chapterIndex
+                WebReaderSession.visible(session.bookUrl, visible)
+                loadChapter(visible - 1)
+                loadChapter(visible + 1)
+                session.afterFirstPage { update ->
+                    sessionScope.launch {
+                        if (webSession !== session) return@launch
+                        val mounted = _state.value.book ?: return@launch
+                        if (mounted.bookUrl != update.book.bookUrl) return@launch
+                        resetLoadScope()
+                        cancelScheduledProgressPersist()
+                        withContext(ioDispatcher) { dataGateway.retainChapterResources(mounted.bookUrl, emptySet()) }
+                        if (webSession !== session) return@launch
+                        val state = _state.value
+                        val index = update.remap(state.chapterIndex)
+                        _state.value = state.copy(
+                            revision = state.revision + 1,
+                            book = mounted.copy(chapterTitles = update.titles),
+                            chapterIndex = index,
+                            chapterCount = update.after.size,
+                            previousChapter = MangaChapterState.Empty,
+                            currentChapter = MangaChapterState.Empty,
+                            nextChapter = MangaChapterState.Empty,
+                        )
+                        loadWindow(index)
+                    }
+                }
+            }
             val lastPageIndex = chapterState.chapter.pages.lastIndex.coerceAtLeast(0)
             _state.value = _state.value.copy(
                 pageIndex = _state.value.pageIndex.coerceIn(0, lastPageIndex)
@@ -411,6 +452,8 @@ class DefaultMangaReaderSession(
     }
 
     private suspend fun shutdown() {
+        webSession?.close()
+        webSession = null
         presentationJob?.cancel()
         cancelScheduledProgressPersist()
         persistProgress()

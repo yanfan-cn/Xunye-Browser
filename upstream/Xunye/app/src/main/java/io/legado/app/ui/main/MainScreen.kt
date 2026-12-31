@@ -1,7 +1,5 @@
 package io.legado.app.ui.main
 
-import io.legado.app.ui.widget.components.icon.SymbolIcon
-import io.legado.app.ui.widget.components.icon.Symbols
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -10,12 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,13 +39,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import com.kyant.capsule.ContinuousCapsule
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -72,18 +66,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.navigation3.runtime.NavKey
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import io.legado.app.browser.engine.BrowserFormFactor
-import io.legado.app.ui.browser.BrowserUiTokens
-import io.legado.app.ui.browser.TabletBrowserLayout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,25 +89,30 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.capsule.ContinuousCapsule
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import io.legado.app.R
+import io.legado.app.browser.engine.BrowserFormFactor
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleEndPadding
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleSize
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleSlot
 import io.legado.app.ui.book.readaloud.ReadAloudPlayerOverlayBus
 import io.legado.app.ui.book.readaloud.morph.ReadAloudMorphState
+import io.legado.app.ui.browser.BrowserUiTokens
+import io.legado.app.ui.browser.TabletBrowserLayout
 import io.legado.app.ui.main.bookshelf.BookShelfItem
 import io.legado.app.ui.main.bookshelf.BookshelfRouteScreen
 import io.legado.app.ui.main.bookshelf.BookshelfViewModel
 import io.legado.app.ui.main.bookshelf.displayName
 import io.legado.app.ui.main.home.BrowserHomeTabScreen
 import io.legado.app.ui.main.my.MyRouteScreen
-import io.legado.app.ui.main.my.TabletMyFloatingPanel
 import io.legado.app.ui.main.my.PrefClickEvent
+import io.legado.app.ui.main.my.TabletMyFloatingPanel
 import io.legado.app.ui.main.rss.RssRouteScreen
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.theme.ThemeResolver
@@ -126,6 +122,8 @@ import io.legado.app.ui.widget.components.FloatingBottomBarItem
 import io.legado.app.ui.widget.components.GlassDefaults
 import io.legado.app.ui.widget.components.icon.AppIcon
 import io.legado.app.ui.widget.components.icon.AppIcons
+import io.legado.app.ui.widget.components.icon.SymbolIcon
+import io.legado.app.ui.widget.components.icon.Symbols
 import io.legado.app.ui.widget.components.menuItem.RoundDropdownMenu
 import io.legado.app.ui.widget.components.menuItem.RoundDropdownMenuItem
 import io.legado.app.ui.widget.components.navigation.AppNavigationBar
@@ -193,6 +191,7 @@ fun MainScreen(
     backStack: MutableList<NavKey>? = null,
     /** SPEC-152: 向 Activity 注册/注销「根标签页返回 → 回主页」拦截器（返回 true=已拦截）。 */
     onRegisterRootTabBack: ((() -> Boolean)?) -> Unit = {},
+    homeMotion: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -257,9 +256,8 @@ fun MainScreen(
     val onBrowserHome = currentDestination == MainDestination.Home
     val isTabletFormFactor = BrowserFormFactor.isTablet(LocalConfiguration.current)
     // SPEC-290: tablet bookshelf enters/exits with a shorter slide.
-    val tabletShortPagerSpec = remember {
-        tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
-    }
+    val tabletShortPagerSpec = remember { NavMotion.timing<Float>(NavMotion.TabletPeerMs) }
+    val peerSpec = remember { NavMotion.timing<Float>(NavMotion.PeerMs) }
     fun animatePagerTo(page: Int, short: Boolean = false) {
         if (page !in destinations.indices) return
         coroutineScope.launch {
@@ -269,7 +267,7 @@ fun MainScreen(
             } else if (short) {
                 pagerState.animateScrollToPage(page, animationSpec = tabletShortPagerSpec)
             } else {
-                pagerState.animateScrollToPage(page)
+                pagerState.animateScrollToPage(page, animationSpec = peerSpec)
             }
         }
     }
@@ -399,11 +397,7 @@ fun MainScreen(
             return
         }
         val index = destinations.indexOfFirst { it == MainDestination.My }
-        if (index >= 0) {
-            coroutineScope.launch {
-                pagerState.animateScrollToPage(index)
-            }
-        }
+        if (index >= 0) animatePagerTo(index)
     }
 
     fun handleMainDestinationClick(index: Int, destination: MainDestination) {
@@ -448,10 +442,8 @@ fun MainScreen(
             useRail = effectiveUseRail,
         )
     // SPEC-056: liquid glass follows global chromeSurfaceStyle (API 13+ when selected).
-    val useLiquidGlass = useFloatingBottomBar &&
-            io.legado.app.ui.theme.ChromeSurfaceStylePolicy.isLiquidGlassActive(
-                io.legado.app.ui.theme.LocalAppUiConfiguration.current.theme.chromeSurfaceStyle,
-            )
+    val glass = NavMotion.liquidGlassActive()
+    val useLiquidGlass = useFloatingBottomBar && glass
     val alwaysShowLabel = labelVisibilityMode == "labeled"
     val showLabel = !isUnlabeled
 
@@ -463,7 +455,10 @@ fun MainScreen(
     )
 
     // SPEC-312: 手机横屏浏览器主页只保留主页自带的右侧竖导航，不再叠加主界面导轨。
-    Row(modifier = Modifier.fillMaxSize()) {
+    // The pager keeps adjacent pages composed. Protect a live session even on a different tab.
+    val keepStill = glass || browserSessionActive || phoneNtpSearchActive ||
+        phoneTabsVisible || myPanelOpen || pagerState.isScrollInProgress
+    Row(modifier = Modifier.fillMaxSize().then(if (keepStill) Modifier else homeMotion)) {
         if (effectiveUseRail && mainUiState.showBottomView) {
             WideNavigationRail(
                 state = navState,
@@ -789,47 +784,30 @@ fun MainScreen(
                         ),
                         label = "homePlaybackControls",
                     )
-                    val phoneLandscape = LocalConfiguration.current.orientation ==
-                        Configuration.ORIENTATION_LANDSCAPE
+                    val orientation = LocalConfiguration.current.orientation
+                    val phoneLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
                     val navAtEnd = TabletBrowserLayout.phoneHomeNavAtEnd(
                         isTablet = false,
                         landscape = phoneLandscape,
                     )
-                    // SPEC-160: browser home gradient translucent mask behind nav (no blur).
-                    if (onBrowserHome) {
+                    // No gradient behind the phone landscape rail.
+                    if (onBrowserHome && TabletBrowserLayout.isPhonePortrait(isTabletFormFactor, orientation)) {
                         val scrim = LegadoTheme.colorScheme.background
                         val edge = BrowserUiTokens.ntpScrimEdgeAlpha(LegadoTheme.isDark)
-                        if (navAtEnd) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .fillMaxHeight()
-                                    .width(BrowserUiTokens.NtpScrimHeightBottom)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                scrim.copy(alpha = 0f),
-                                                scrim.copy(alpha = edge),
-                                            ),
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(BrowserUiTokens.NtpScrimHeightBottom)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            scrim.copy(alpha = 0f),
+                                            scrim.copy(alpha = edge),
                                         ),
                                     ),
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(BrowserUiTokens.NtpScrimHeightBottom)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                scrim.copy(alpha = 0f),
-                                                scrim.copy(alpha = edge),
-                                            ),
-                                        ),
-                                    ),
-                            )
-                        }
+                                ),
+                        )
                     }
                     // SPEC-133/170: landscape phone — vertical nav on the end, vertically centered.
                     if (navAtEnd) {
@@ -979,6 +957,7 @@ fun MainScreen(
                                 val destinationLabel = stringResource(destination.labelId)
                                 FloatingBottomBarItem(
                                     enabled = !playbackControlsExpanded && expansion <= 0.05f,
+                                    selected = selected,
                                     onClick = {
                                         handleMainDestinationClick(index, destination)
                                     },

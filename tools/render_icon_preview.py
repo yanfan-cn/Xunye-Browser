@@ -2,7 +2,7 @@
 from PIL import Image, ImageDraw, ImageFont
 
 DEST = Path(r"E:\32082\Pictures\巡页")
-FONT = Path(r"D:\cursor\browsesth\upstream\legado-with-MD3\app\src\main\res\font\material_symbols_outlined.ttf")
+FONT = Path(__file__).resolve().parents[1] / "upstream/Xunye/tools/material_symbols/material_symbols_outlined.ttf"
 
 def render_pair(path, title, left, right):
     w, h = 720, 420

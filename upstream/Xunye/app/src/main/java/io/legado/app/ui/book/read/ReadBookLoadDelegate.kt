@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read
 
 import android.content.Context
 import io.legado.app.R
+import io.legado.app.browser.reader.WebReaderSession
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -41,6 +42,13 @@ class ReadBookLoadDelegate(
     private val getReadingProgressUseCase: GetReadingProgressUseCase,
     private val uploadReadingProgressUseCase: UploadReadingProgressUseCase,
 ) {
+
+    private var webSession: WebReaderSession? = null
+
+    fun closeWebSession() {
+        webSession?.close()
+        webSession = null
+    }
 
     interface Host {
         /** 刚 initData 完的一次性标记：此时不再弹进度冲突确认。 */
@@ -119,6 +127,15 @@ class ReadBookLoadDelegate(
 
     /** 换书/重装目录后重走开书流程。VM 的「模拟阅读切换」和目录权限回来后也调它。 */
     suspend fun initBook(book: Book) = ReaderPerfTrace.suspendSection("open.book") {
+        closeWebSession()
+        val session = WebReaderSession.attach(book)
+        webSession = session
+        if (session != null && session.target != book.durChapterIndex) {
+            // Only the live launch requests a different chapter. Extraction never rewrites progress.
+            book.durChapterIndex = session.target
+            book.durChapterPos = 0
+            ReadBook.chapterChanged = true
+        }
         val isSameBook = ReadBook.book?.bookUrl == book.bookUrl
         if (isSameBook) {
             ReadBook.upData(book)
@@ -139,7 +156,11 @@ class ReadBookLoadDelegate(
         ReadBook.upMsg(null)
         host.checkReadRecordAlias(book)
 
-        if (!isSameBook) {
+        if (session != null) {
+            ReadBook.loadInitialContent(resetPageOffset = true) {
+                session.afterFirstPage(ReadBook::applyWebDirectory)
+            }
+        } else if (!isSameBook) {
             ReadBook.loadInitialContent(resetPageOffset = true)
         } else {
             ReadBook.loadOrUpContent()

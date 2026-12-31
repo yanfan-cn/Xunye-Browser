@@ -2,7 +2,7 @@ package io.legado.app.browser.engine
 
 /**
  * SPEC-175/177: rows under the phone homepage fullscreen search.
- * Tablet omnibox does not use this.
+ * Other search fields share the same label de-duplication.
  */
 object BrowserNtpSearchRows {
     const val SEARCH_HISTORY_LIMIT = BrowserSearchHistoryStore.DISPLAY_LIMIT
@@ -83,6 +83,7 @@ object BrowserNtpSearchRows {
         remoteTexts: List<String>,
     ): List<Row> {
         val out = ArrayList<Row>()
+        if (incognito) return emptyList()
         val remoteSeen = LinkedHashSet<String>()
         for (text in remoteTexts) {
             val clean = text.trim()
@@ -90,13 +91,16 @@ object BrowserNtpSearchRows {
             out.add(Row.Remote(clean))
             if (remoteSeen.size >= BrowserSearchSuggest.REMOTE_LIMIT) break
         }
-        if (incognito) return out
         val local = BrowserOmniboxSuggest.match(query, bookmarks, history)
-        for (item in local) {
-            val label = item.title.ifBlank { item.url }.trim().lowercase()
-            if (label in remoteSeen) continue
-            out.add(Row.Page(item))
-        }
+        distinctPages(local, remoteSeen).mapTo(out) { Row.Page(it) }
         return out
+    }
+
+    internal fun distinctPages(
+        items: List<BrowserOmniboxSuggest.Item>,
+        words: Collection<String>,
+    ) = if (words.isEmpty()) items else items.filterNot { item ->
+        val label = item.title.ifBlank { item.url }.trim()
+        words.any { it.equals(label, ignoreCase = true) }
     }
 }

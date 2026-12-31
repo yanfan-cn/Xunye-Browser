@@ -21,7 +21,8 @@ import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26, 35])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26, 35])
 class LocalMangaRegionRecoveryTest {
     @Before
     fun setUp() { RuntimeEnvironment.getApplication().injectAsAppCtx() }

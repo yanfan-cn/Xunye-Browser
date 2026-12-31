@@ -5,13 +5,13 @@
     <string name="x_browser_b_bookmark_removed">Removed from bookmarks</string>
     <string name="x_browser_b_reader_open_failed">Failed to open reader</string>
     <string name="x_browser_b_reader_unavailable">Reader view is unavailable</string>
-    <string name="x_browser_b_article_extract_failed">Could not extract the article. Try another page.</string>
+    <string name="x_browser_b_article_extract_failed">Could not find readable text. You can keep reading on the web page.</string>
     <string name="x_browser_b_article_default_title">Web page article</string>
     <string name="x_browser_b_page_not_ready">Page is not ready yet</string>
     <string name="x_browser_b_translate_unavailable">Cannot translate this page</string>
     <string name="x_browser_b_already_translation_page">This is already a translation service page</string>
     <string name="x_browser_b_manga_reader_unavailable">Manga reader is unavailable</string>
-    <string name="x_browser_b_manga_extract_failed">Could not extract manga images. Try another page.</string>
+    <string name="x_browser_b_manga_extract_failed">Could not find comic pages. Wait for the images to load and try again.</string>
     <string name="x_browser_b_page_analyze_failed">Page analysis failed. Try again.</string>
     <string name="x_browser_b_pick_mode_hint">Pick mode: select elements, then tap Confirm to save</string>
     <string name="x_browser_b_pick_rules_saved">%1$d block rules saved</string>
@@ -92,4 +92,5 @@
     <string name="x_browser_b_restore_skipped">The last launch ended abnormally during page restore, so pages were not restored. Your tabs are back on the start page</string>
     <string name="x_browser_b_restore_disabled">Restore last page on startup was turned off after repeated crashes. You can turn it back on in Settings</string>
     <string name="x_browser_b_crash_home">Xunye crashed twice in a row, so it reopened the browser home page and turned off restoring the last page. You can turn it back on in Settings</string>
+    <string name="x_browser_b_web_chapter_buttons">This page has no usable chapter links. Go back to the webpage to choose another chapter.</string>
 </resources>

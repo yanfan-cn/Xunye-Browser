@@ -1,43 +1,30 @@
 import { defineStore } from 'pinia'
 import {
-  emptyBookSource,
   emptyRssSource,
   getSourceUniqueKey,
   convertSourcesToMap,
 } from '@utils/souce'
-import type { BookSoure, RssSource, Source } from '@/source'
-
-const isBookSource = /bookSource/i.test(location.href)
-const emptySource = isBookSource ? emptyBookSource : emptyRssSource
+import type { RssSource, Source } from '@/source'
 
 export const useSourceStore = defineStore('source', {
   state: () => {
     return {
-      bookSources: shallowRef([] as BookSoure[]), // 临时存放所有书源,
       rssSources: shallowRef([] as RssSource[]), // 临时存放所有订阅源
       savedSources: [] as Source[], // 批量保存到阅读app成功的源
-      currentSource: JSON.parse(JSON.stringify(emptySource)) as Source, // 当前编辑的源
+      currentSource: JSON.parse(JSON.stringify(emptyRssSource)) as Source, // 当前编辑的源
       currentTab: localStorage.getItem('tabName') || 'editTab',
       editTabSource: {} as Source, // 生成序列化的json数据
       isDebuging: false,
     }
   },
   getters: {
-    sources: (state): Source[] =>
-      isBookSource ? state.bookSources : state.rssSources,
+    sources: (state): Source[] => state.rssSources,
     sourcesMap: function (): Map<string, Source> {
       return convertSourcesToMap(this.sources)
     },
     savedSourcesMap: (state): Map<string, Source> =>
       convertSourcesToMap(state.savedSources),
-    currentSourceUrl: state =>
-      isBookSource
-        ? (state.currentSource as BookSoure).bookSourceUrl
-        : (state.currentSource as RssSource).sourceUrl,
-    searchKey: (state): string =>
-      isBookSource
-        ? (state.currentSource as BookSoure)?.ruleSearch?.checkKeyWord || '我的'
-        : '',
+    currentSourceUrl: state => state.currentSource.sourceUrl,
   },
   actions: {
     startDebug() {
@@ -50,11 +37,7 @@ export const useSourceStore = defineStore('source', {
 
     //拉取源后保存
     saveSources(data: Source[]) {
-      if (isBookSource) {
-        this.bookSources = markRaw(data) as BookSoure[]
-      } else {
-        this.rssSources = markRaw(data) as RssSource[]
-      }
+      this.rssSources = markRaw(data)
     },
     //批量推送
     setPushReturnSources(returnSoures: Source[]) {
@@ -62,9 +45,7 @@ export const useSourceStore = defineStore('source', {
     },
     //删除源
     deleteSources(data: Source[]) {
-      const sources: Source[] = isBookSource
-        ? this.bookSources
-        : this.rssSources
+      const sources = this.rssSources
       data.forEach(source => {
         const index = sources.indexOf(source)
         if (index > -1) sources.splice(index, 1)
@@ -91,8 +72,8 @@ export const useSourceStore = defineStore('source', {
     },
     editHistory(history: Source) {
       let historyObj
-      if (localStorage.getItem('history')) {
-        historyObj = JSON.parse(localStorage.getItem('history')!)
+      if (localStorage.getItem('rssEditHistory')) {
+        historyObj = JSON.parse(localStorage.getItem('rssEditHistory')!)
         historyObj.new.push(history)
         if (historyObj.new.length > 50) {
           historyObj.new.shift()
@@ -100,33 +81,32 @@ export const useSourceStore = defineStore('source', {
         if (historyObj.old.length > 50) {
           historyObj.old.shift()
         }
-        localStorage.setItem('history', JSON.stringify(historyObj))
+        localStorage.setItem('rssEditHistory', JSON.stringify(historyObj))
       } else {
         const arr = { new: [history], old: [] }
-        localStorage.setItem('history', JSON.stringify(arr))
+        localStorage.setItem('rssEditHistory', JSON.stringify(arr))
       }
     },
     editHistoryUndo() {
-      if (localStorage.getItem('history')) {
-        const historyObj = JSON.parse(localStorage.getItem('history')!)
+      if (localStorage.getItem('rssEditHistory')) {
+        const historyObj = JSON.parse(localStorage.getItem('rssEditHistory')!)
         historyObj.old.push(this.currentSource)
         if (historyObj.new.length) {
           this.currentSource = historyObj.new.pop()
         }
-        localStorage.setItem('history', JSON.stringify(historyObj))
+        localStorage.setItem('rssEditHistory', JSON.stringify(historyObj))
       }
     },
     clearAllHistory() {
-      localStorage.setItem('history', JSON.stringify({ new: [], old: [] }))
+      localStorage.setItem('rssEditHistory', JSON.stringify({ new: [], old: [] }))
     },
     clearEdit() {
       this.editTabSource = {} as Source
-      this.currentSource = JSON.parse(JSON.stringify(emptySource)) //复制一份新对象
+      this.currentSource = JSON.parse(JSON.stringify(emptyRssSource)) //复制一份新对象
     },
 
     // clear all source
     clearAllSource() {
-      this.bookSources = []
       this.rssSources = []
       this.savedSources = []
     },

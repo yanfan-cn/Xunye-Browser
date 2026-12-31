@@ -3,10 +3,7 @@ package io.legado.app.browser.reader
 import android.content.Context
 import io.legado.app.R
 import io.legado.app.constant.BookType
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
-import io.legado.app.data.entities.BookChapter
-import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.addType
 import io.legado.app.ui.widget.components.image.cover.CoverPaletteStore
 import io.legado.app.utils.GSON
@@ -82,15 +79,11 @@ object WebArticleBookFactory {
         extracted: Extracted,
         seriesKey: String = pageUrl,
         tocChapters: List<WebChapterHttpFetcher.TocChapter> = emptyList(),
+        discovery: WebChapterHttpFetcher.TocResult? = null,
     ): Book {
         val identity = seriesKey.ifBlank { pageUrl }.ifBlank { extracted.title }
         val hash = sha1(identity).take(16)
         val bookUrl = "browsesth-novel://$hash"
-        appDb.bookDao.getBook(bookUrl)?.delete()
-
-        val chapters = buildChapterList(pageUrl, extracted.title, tocChapters)
-        val durIndex = chapters.indexOfFirst { it.url == pageUrl }.coerceAtLeast(0)
-
         val book = Book(
             bookUrl = bookUrl,
             name = extracted.title,
@@ -105,8 +98,7 @@ object WebArticleBookFactory {
                     extracted.title.ifBlank { pageUrl },
                 ),
             customIntro = pageUrl,
-            totalChapterNum = chapters.size,
-            durChapterIndex = durIndex,
+            totalChapterNum = 1,
             durChapterPos = 0,
             durChapterTime = System.currentTimeMillis(),
             type = 0,
@@ -117,28 +109,13 @@ object WebArticleBookFactory {
         book.setImageStyle(Book.imgStyleFull)
         // SPEC-210: do not force book-level scroll — global config + orientation
         // dual-page auto (SPEC-208) must be able to switch to slide in landscape.
-        book.save()
-
-        val entities = chapters.mapIndexed { index, ch ->
-            BookChapter(
-                url = ch.url,
-                title = ch.title.ifBlank {
-                    appCtx.getString(R.string.x_web_reader_chapter_index, index + 1)
-                },
-                bookUrl = bookUrl,
-                index = index,
-            )
-        }
-        appDb.bookChapterDao.insert(*entities.toTypedArray())
         // SPEC-044/216: normalize kept <img src>; drop image-dimension debug lines.
         val body = WebArticleDebugLineFilter.stripLines(
             WebArticleVideoThumb.sanitizeContentImages(
                 normalizeMixedHtml(extracted.text, pageUrl),
             ),
         )
-        BookHelp.saveText(book, entities[durIndex], body)
-        prefetchNeighborChapters(book)
-        return book
+        return WebBookStore.open(book, pageUrl, extracted.title, tocChapters, discovery, body).book
     }
 
     fun normalizeMixedHtml(raw: String, pageUrl: String): String {
@@ -159,61 +136,6 @@ object WebArticleBookFactory {
 
     private const val JINGSHI_SCHEME = "browsesth-jingshi://"
     private const val JINGSHI_MASK = "https://jingshi.browsesth.invalid/"
-
-    fun prefetchNeighborChapters(book: Book) {
-        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
-        if (chapters.size < 2) return
-        val center = book.durChapterIndex.coerceIn(0, chapters.lastIndex)
-        listOf(center - 1, center + 1).forEach { idx ->
-            val ch = chapters.getOrNull(idx) ?: return@forEach
-            if (BookHelp.getContent(book, ch) != null) return@forEach
-            val text = runCatching {
-                WebChapterHttpFetcher.fetchNovelChapterHtml(ch.url)
-            }.getOrNull().orEmpty()
-            if (text.length >= 40) {
-                BookHelp.saveText(book, ch, normalizeMixedHtml(text, ch.url))
-            }
-        }
-    }
-
-    private fun buildChapterList(
-        pageUrl: String,
-        title: String,
-        tocChapters: List<WebChapterHttpFetcher.TocChapter>,
-    ): List<WebChapterHttpFetcher.TocChapter> {
-        val pageKey = WebMangaImageFilter.normalizeUrl(pageUrl)
-        if (tocChapters.size < 2) {
-            return listOf(
-                WebChapterHttpFetcher.TocChapter(
-                    title.ifBlank { appCtx.getString(R.string.x_web_reader_chapter_body) },
-                    pageUrl,
-                ),
-            )
-        }
-        val normalized = tocChapters
-            .map { it.copy(url = it.url.trim()) }
-            .filter { it.url.startsWith("http") }
-            .distinctBy { WebMangaImageFilter.normalizeUrl(it.url) }
-        val hasCurrent = normalized.any {
-            WebMangaImageFilter.normalizeUrl(it.url) == pageKey
-        }
-        return if (!hasCurrent) {
-            listOf(
-                WebChapterHttpFetcher.TocChapter(
-                    title.ifBlank { appCtx.getString(R.string.x_web_reader_current_chapter) },
-                    pageUrl,
-                ),
-            ) + normalized
-        } else {
-            normalized.map {
-                if (WebMangaImageFilter.normalizeUrl(it.url) == pageKey) {
-                    it.copy(url = pageUrl, title = title.ifBlank { it.title })
-                } else {
-                    it
-                }
-            }
-        }
-    }
 
     private fun unwrapJsString(raw: String): String? {
         val s = raw.trim()

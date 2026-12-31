@@ -23,6 +23,7 @@ object BrowserSessionHolder {
     private data class SessionSlot(
         val host: AwContentsHostView,
         val client: BrowserAwContentsClient,
+        val incognito: Boolean,
         var hasLoadedInitialUrl: Boolean,
     )
 
@@ -97,7 +98,7 @@ object BrowserSessionHolder {
             val key = sessionKey
             val slot = active
             if (key != null && slot != null) {
-                persistNavState(key, slot.host)
+                persistNavState(key, slot)
             }
             slot?.host?.let { host ->
                 try {
@@ -120,7 +121,7 @@ object BrowserSessionHolder {
     fun attachTo(
         container: FrameLayout,
         incognito: Boolean,
-        clientFactory: () -> BrowserAwContentsClient,
+        callbacks: BrowserPageCallbacks,
         sessionKey: String,
     ): Pair<AwContentsHostView, BrowserAwContentsClient> = synchronized(sessionLock) {
         // SPEC-124 diag: attachTo branch timing.
@@ -135,6 +136,7 @@ object BrowserSessionHolder {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 ),
             )
+            current.client.pageBinding.bind(callbacks)
             resumeHost(current.host)
             lastAttachReattached = true
             Log.i(TAG, "reattach existing session host key=$sessionKey")
@@ -167,6 +169,7 @@ object BrowserSessionHolder {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 ),
             )
+            restored.client.pageBinding.bind(callbacks)
             resumeHost(restored.host)
             active = restored
             this.sessionKey = sessionKey
@@ -183,11 +186,13 @@ object BrowserSessionHolder {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        val newClient = clientFactory()
+        val newClient = BrowserAwContentsClient()
+        newClient.pageBinding.bind(callbacks)
         newHost.attach(newClient, incognito = incognito)
         container.addView(newHost)
         // SPEC-267/257: prefer navigation Bundle restore (keeps back/forward); else eager loadUrl.
-        val restoreBundle = eagerRestoreStates.remove(sessionKey)
+        val queued = eagerRestoreStates.remove(sessionKey)
+        val restoreBundle = if (incognito) null else queued
             ?: appContext?.let { BrowserTabWebStateStore.load(it, sessionKey) }
         var loaded = false
         // SPEC-278: a snapshot that fails here is deleted by the store instead of being
@@ -205,7 +210,7 @@ object BrowserSessionHolder {
             if (restoredUrl.isNotBlank()) {
                 newClient.lastUrl = restoredUrl
             }
-            Log.i(TAG, "restoreState key=$sessionKey url=$restoredUrl")
+            Log.i(TAG, "restoreState key=$sessionKey")
             eagerLoadUrls.remove(sessionKey)
         } else {
             if (restoreBundle != null) {
@@ -220,10 +225,10 @@ object BrowserSessionHolder {
                 newClient.lastUrl = eager
                 runCatching { newHost.loadUrl(eager) }
                 loaded = true
-                Log.i(TAG, "eager loadUrl key=$sessionKey url=$eager")
+                Log.i(TAG, "eager loadUrl key=$sessionKey")
             }
         }
-        active = SessionSlot(newHost, newClient, hasLoadedInitialUrl = loaded)
+        active = SessionSlot(newHost, newClient, incognito, hasLoadedInitialUrl = loaded)
         this.sessionKey = sessionKey
         lastAttachReattached = false
         if (!appBackgrounded) {
@@ -268,7 +273,7 @@ object BrowserSessionHolder {
         val h = active?.host ?: return false
         h.loadUrl(url)
         active?.hasLoadedInitialUrl = true
-        Log.i(TAG, "loadUrl via holder: $url")
+        Log.i(TAG, "loadUrl via holder")
         return true
     }
 
@@ -383,8 +388,28 @@ object BrowserSessionHolder {
         }
     }
 
+    /** Use the engine cache API even when the user has only visited the home page. */
+    fun clearHttpCache(context: Context) {
+        synchronized(sessionLock) {
+            val regular = active?.takeUnless { it.incognito } ?: parked.values.firstOrNull { !it.incognito }
+            if (regular != null) {
+                regular.host.clearHttpCache()
+                return
+            }
+            val temporary = AwContentsHostView(context.applicationContext)
+            try {
+                temporary.attach(BrowserAwContentsClient(), incognito = false)
+                temporary.clearHttpCache()
+            } finally {
+                temporary.destroyContents()
+            }
+        }
+    }
+
     fun destroyKey(key: String) {
         synchronized(sessionLock) {
+            eagerLoadUrls.remove(key)
+            eagerRestoreStates.remove(key)
             if (sessionKey == key) {
                 destroyActiveOnly()
                 return
@@ -395,6 +420,8 @@ object BrowserSessionHolder {
 
     fun destroy() {
         synchronized(sessionLock) {
+            eagerLoadUrls.clear()
+            eagerRestoreStates.clear()
             destroyActiveOnly()
             val keys = parked.keys.toList()
             keys.forEach { k ->
@@ -416,7 +443,7 @@ object BrowserSessionHolder {
     }
 
     private fun parkSlot(key: String, slot: SessionSlot) {
-        persistNavState(key, slot.host)
+        persistNavState(key, slot)
         try {
             slot.host.onHostPause()
         } catch (_: Throwable) {
@@ -431,9 +458,10 @@ object BrowserSessionHolder {
         trimParked()
     }
 
-    private fun persistNavState(key: String, host: AwContentsHostView) {
+    private fun persistNavState(key: String, slot: SessionSlot) {
+        if (slot.incognito || BrowserTabManager.tabs.value.none { it.id == key && !it.incognito }) return
         val ctx = appContext ?: return
-        val bundle = host.saveNavigationState() ?: return
+        val bundle = slot.host.saveNavigationState() ?: return
         BrowserTabWebStateStore.save(ctx, key, bundle)
     }
 

@@ -17,7 +17,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookMarking
-import io.legado.app.data.entities.BookSource
+import io.legado.app.data.entities.RuleSubType
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.data.entities.DictRule
 import io.legado.app.data.entities.HighlightRule
@@ -173,20 +173,6 @@ object Restore : KoinComponent {
                 appDb.bookGroupDao.replaceAll(it)
             }
         }
-        if (BackupConfig.dbIsNotIgnored("bookSource")) {
-            fileToListT<BookSource>(path, "bookSource.json")?.let {
-                try {
-                    appDb.bookSourceDao.insert(*it.toTypedArray())
-                } catch (_: SQLiteConstraintException) {
-                }
-            } ?: run {
-                val bookSourceFile = File(path, "bookSource.json")
-                if (bookSourceFile.exists()) {
-                    val json = bookSourceFile.readText()
-                    ImportOldData.importOldSource(json)
-                }
-            }
-        }
         if (BackupConfig.dbIsNotIgnored("rssSource")) {
             fileToListT<RssSource>(path, "rssSources.json")?.let {
                 try {
@@ -220,7 +206,7 @@ object Restore : KoinComponent {
             }
         }
         if (BackupConfig.dbIsNotIgnored("sourceSub")) {
-            fileToListT<RuleSub>(path, "sourceSub.json")?.let {
+            fileToListT<RuleSub>(path, "sourceSub.json")?.filterNot { it.type == RuleSubType.BOOK_SOURCE }?.let {
                 try {
                     appDb.ruleSubDao.insert(*it.toTypedArray())
                 } catch (_: SQLiteConstraintException) {

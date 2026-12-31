@@ -3,10 +3,8 @@ package io.legado.app.browser.reader
 import android.content.Context
 import io.legado.app.R
 import io.legado.app.constant.BookType
-import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
-import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.addType
 import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
@@ -15,8 +13,6 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import splitties.init.appCtx
 
@@ -33,6 +29,7 @@ object WebMangaBookFactory {
         val candidates: List<WebMangaImageFilter.Candidate> = emptyList(),
         val textLen: Int,
         val imgCount: Int,
+        val pageUrl: String = "",
     )
 
     enum class Kind { Novel, Manga, Unknown }
@@ -66,6 +63,7 @@ object WebMangaBookFactory {
                 candidates = filtered,
                 textLen = root.get("textLen")?.asInt ?: 0,
                 imgCount = root.get("imgCount")?.asInt ?: filtered.size,
+                pageUrl = root.get("current")?.asString.orEmpty(),
             )
         } catch (_: Throwable) {
             // Fallback for older DTO shape.
@@ -110,6 +108,7 @@ object WebMangaBookFactory {
                             url = u,
                             width = o.get("w")?.asInt ?: 0,
                             height = o.get("h")?.asInt ?: 0,
+                            inPageStrip = o.get("strip")?.asBoolean == true,
                         )
                     }
                 }
@@ -118,116 +117,110 @@ object WebMangaBookFactory {
         return out
     }
 
-    /**
-     * Persist book + chapters + cached HTML for the current chapter images (SPEC-011/015).
-     * @param seriesKey stable identity for TOC (series/canonical URL); defaults to [pageUrl]
-     * @param tocChapters sibling chapters; current [pageUrl] must be included or will be prepended
-     */
-    fun createEphemeralMangaBook(
+    /** Prepare the current page for the reader without replacing a previously saved series. */
+    fun prepareReaderUrl(
         context: Context,
         pageUrl: String,
         title: String,
-        imageUrls: List<String>,
-        candidates: List<WebMangaImageFilter.Candidate> = emptyList(),
-        seriesKey: String = pageUrl,
-        tocChapters: List<WebChapterHttpFetcher.TocChapter> = emptyList(),
-        trustedImages: Boolean = false,
-    ): Book {
-        require(imageUrls.isNotEmpty() || candidates.isNotEmpty()) { "imageUrls empty" }
-        val baseCandidates = if (candidates.isNotEmpty()) {
-            candidates
-        } else {
-            imageUrls.map { WebMangaImageFilter.Candidate(url = it) }
-        }.map { c ->
-            c.copy(url = NetworkUtils.getAbsoluteURL(pageUrl, c.url))
+        candidates: List<WebMangaImageFilter.Candidate>,
+        seriesKey: String,
+        tocChapters: List<WebChapterHttpFetcher.TocChapter>,
+        discovery: WebChapterHttpFetcher.TocResult? = null,
+    ): String {
+        val absolute = candidates.map { candidate ->
+            candidate.copy(url = NetworkUtils.getAbsoluteURL(pageUrl, candidate.url))
         }.filter {
             it.url.startsWith("http://") || it.url.startsWith("https://")
         }.distinctBy { it.url }
-
-        val absolute = if (trustedImages) {
-            baseCandidates.map { it.url }
-        } else {
-            val withBytes = enrichContentLength(baseCandidates)
-            WebMangaImageFilter.filter(withBytes).map { it.url }
-        }
-        require(absolute.isNotEmpty()) {
-            "no usable images after filtering icons/small assets"
-        }
-
-        val cover = if (trustedImages) {
-            absolute.first()
-        } else {
-            WebMangaImageFilter.pickCoverUrl(
-                enrichContentLength(baseCandidates).filter { it.url in absolute.toSet() },
-            ) ?: absolute.first()
-        }
+        val images = WebMangaImageFilter.filter(absolute)
+        require(images.isNotEmpty()) { context.getString(R.string.x_browser_b_manga_extract_failed) }
 
         val identity = seriesKey.ifBlank { pageUrl }.ifBlank { title }
-        val hash = sha1(identity).take(16)
-        val bookUrl = "browsesth-manga://$hash"
-        appDb.bookDao.getBook(bookUrl)?.delete()
-
-        val chapters = buildChapterList(pageUrl, title, tocChapters)
-        val durIndex = chapters.indexOfFirst { it.url == pageUrl }.coerceAtLeast(0)
-
-        val book = Book(
+        val bookUrl = "browsesth-manga://" + sha1(identity).take(16)
+        val draft = Book(
             bookUrl = bookUrl,
-            name = title.ifBlank { appCtx.getString(R.string.x_web_reader_default_manga_title) },
-            author = appCtx.getString(R.string.x_web_reader_author_web),
+            name = title.ifBlank { context.getString(R.string.x_web_reader_default_manga_title) },
+            author = context.getString(R.string.x_web_reader_author_web),
             origin = ORIGIN,
-            originName = appCtx.getString(R.string.x_web_reader_origin_browser),
+            originName = context.getString(R.string.x_web_reader_origin_browser),
             tocUrl = identity,
-            coverUrl = cover,
+            coverUrl = WebMangaImageFilter.pickCoverUrl(images) ?: images.first().url,
             customIntro = pageUrl,
-            totalChapterNum = chapters.size,
-            durChapterIndex = durIndex,
-            durChapterPos = 0,
             durChapterTime = System.currentTimeMillis(),
             type = 0,
-        )
-        // SPEC-117: stay on reading list (已读); do not mark notShelf.
-        book.addType(BookType.image)
-        book.save()
+        ).apply { addType(BookType.image) }
+        val html = WebPublicPages.imagesHtml(images.map { it.url })
+        val change = WebBookStore.open(draft, pageUrl, title, tocChapters, discovery, html)
+        return readerUrl(change.book, change.current.index)
+    }
 
-        val entities = chapters.mapIndexed { index, ch ->
-            BookChapter(
-                url = ch.url,
-                title = ch.title.ifBlank {
+    internal data class ChapterMerge(val current: BookChapter, val additions: List<BookChapter>)
+
+    // Both index and title are part of the chapter cache key. Only insert genuinely new URLs.
+    internal fun mergeChapters(
+        bookUrl: String,
+        existing: List<BookChapter>,
+        pageUrl: String,
+        title: String,
+        tocChapters: List<WebChapterHttpFetcher.TocChapter>,
+    ): ChapterMerge {
+        val byUrl = existing.associateByTo(mutableMapOf<String, BookChapter>()) {
+            WebMangaImageFilter.normalizeUrl(it.url)
+        }
+        val additions = mutableListOf<BookChapter>()
+        val firstIndex = (existing.maxOfOrNull { it.index } ?: -1) + 1
+        for (chapter in buildChapterList(pageUrl, title, tocChapters)) {
+            val key = WebMangaImageFilter.normalizeUrl(chapter.url)
+            if (key in byUrl) continue
+            val index = firstIndex + additions.size
+            val entity = BookChapter(
+                url = chapter.url,
+                title = chapter.title.ifBlank {
                     appCtx.getString(R.string.x_web_reader_chapter_index, index + 1)
                 },
                 bookUrl = bookUrl,
                 index = index,
-            ).also { entity ->
-                if (ch.adapterPath.isNotBlank()) {
-                    entity.putVariable(WebMangaChapterLoader.VAR_CIMOC_PATH, ch.adapterPath)
-                }
-            }
+            )
+            byUrl[key] = entity
+            additions.add(entity)
         }
-        appDb.bookChapterDao.insert(*entities.toTypedArray())
-
-        val current = entities[durIndex]
-        val html = absolute.joinToString("\n") { url ->
-            val safe = url.replace("\"", "&quot;")
-            """<img src="$safe">"""
-        }
-        BookHelp.saveText(book, current, html)
-        return book
+        val current = existing.firstOrNull { it.url == pageUrl }
+            ?: byUrl.getValue(WebMangaImageFilter.normalizeUrl(pageUrl))
+        return ChapterMerge(current, additions)
     }
 
-    fun prefetchNeighborChapters(book: Book) {
-        val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
-        if (chapters.size < 2) return
-        val center = book.durChapterIndex.coerceIn(0, chapters.lastIndex)
-        listOf(center - 1, center + 1).forEach { idx ->
-            val ch = chapters.getOrNull(idx) ?: return@forEach
-            if (BookHelp.getContent(book, ch) != null) return@forEach
-            val html = runCatching {
-                WebChapterHttpFetcher.fetchMangaChapterHtml(ch.url)
-            }.getOrNull().orEmpty()
-            if (html.isNotEmpty()) {
-                BookHelp.saveText(book, ch, html)
-            }
+    // Only the launch request carries a chapter. The database and reading history use the base key.
+    internal data class ReaderTarget(
+        val bookUrl: String,
+        val chapterIndex: Int,
+        val fromChapter: Int,
+        val fromPage: Int,
+    ) {
+        // The original request can be replayed after a tab switch or activity recreation.
+        fun chapterOverride(book: Book, chapterCount: Int): Int? = chapterIndex.takeIf {
+            it in 0 until chapterCount && it != book.durChapterIndex &&
+                fromChapter == book.durChapterIndex && fromPage == book.durChapterPos
         }
+    }
+
+    private val targetPattern = Regex(
+        """(browsesth-manga://[0-9a-f]{16})#chapter=([0-9]{1,10})&from=([0-9]{1,10})\.([0-9]{1,10})""",
+    )
+
+    internal fun readerUrl(book: Book, currentIndex: Int): String {
+        if (book.durChapterIndex == currentIndex) return book.bookUrl
+        return "${book.bookUrl}#chapter=$currentIndex&from=${book.durChapterIndex}.${book.durChapterPos}"
+    }
+
+    internal fun parseReaderTarget(url: String?): ReaderTarget? {
+        val match = targetPattern.matchEntire(url ?: return null) ?: return null
+        val (key, index, fromChapter, fromPage) = match.destructured
+        return ReaderTarget(
+            bookUrl = key,
+            chapterIndex = index.toIntOrNull() ?: return null,
+            fromChapter = fromChapter.toIntOrNull() ?: return null,
+            fromPage = fromPage.toIntOrNull() ?: return null,
+        )
     }
 
     private fun buildChapterList(
@@ -267,42 +260,6 @@ object WebMangaBookFactory {
                     it
                 }
             }
-        }
-    }
-
-    /** HEAD Content-Length; failures leave bytes=-1 (keep). Caps work to avoid long stalls. */
-    fun enrichContentLength(
-        candidates: List<WebMangaImageFilter.Candidate>,
-        maxProbes: Int = 24,
-        connectTimeoutMs: Int = 2500,
-        readTimeoutMs: Int = 2500,
-    ): List<WebMangaImageFilter.Candidate> {
-        if (candidates.isEmpty()) return candidates
-        return candidates.mapIndexed { index, c ->
-            if (index >= maxProbes) return@mapIndexed c
-            val len = runCatching { probeContentLength(c.url, connectTimeoutMs, readTimeoutMs) }
-                .getOrDefault(-1L)
-            if (len >= 0) c.copy(bytes = len) else c
-        }
-    }
-
-    private fun probeContentLength(
-        url: String,
-        connectTimeoutMs: Int,
-        readTimeoutMs: Int,
-    ): Long {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "HEAD"
-            instanceFollowRedirects = true
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            setRequestProperty("Accept", "image/*,*/*")
-        }
-        return try {
-            conn.responseCode
-            conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-        } finally {
-            conn.disconnect()
         }
     }
 

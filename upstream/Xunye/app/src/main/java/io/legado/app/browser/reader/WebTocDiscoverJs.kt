@@ -1,80 +1,48 @@
 package io.legado.app.browser.reader
 
-/**
- * Discover sibling chapter links (SPEC-015/016).
- * Novel heuristic 1: also surface catalog/index hints when chapter list is thin.
- */
+/** Read-only evidence. Both the live page and downloaded HTML go through WebSerial. */
 object WebTocDiscoverJs {
-    val SCRIPT: String =
-        "(function(){" +
-            "function abs(u){try{return new URL(u,document.baseURI).href;}catch(e){return u||'';}}" +
-            "function norm(u){try{var x=new URL(u);x.hash='';var s=x.href;if(s.endsWith('/'))s=s.slice(0,-1);return s;}catch(e){return (u||'').split('#')[0];}}" +
-            "var chapters=[],seen={};" +
-            "function add(title,url){" +
-            "url=abs(url);if(!url||url.indexOf('http')!==0)return;" +
-            "var key=norm(url);if(seen[key])return;seen[key]=1;" +
-            "title=(title||'').replace(/\\s+/g,' ').trim()||('章节'+(chapters.length+1));" +
-            "chapters.push({title:title.slice(0,80),url:url});" +
-            "}" +
-            "var roots=document.querySelectorAll(" +
-            "'.chapter-list a, .chapter_list a, #chapterList a, .catalog a, .catalogue a, " +
-            ".list-chapter a, .chapters a, .comic-chapters a, .episode-list a, #chapter-list a, " +
-            "[class*=\"chapter-list\"] a, [class*=\"chapter_list\"] a, [id*=\"chapterList\"] a, " +
-            "[class*=\"catalog\"] a, [class*=\"Catalogue\"] a, .volume a, .vol a, " +
-            "#list a, .listmain a, .dirlist a, .mulu a, #mulu a, .book-list a');" +
-            "for(var i=0;i<roots.length;i++){" +
-            "var a=roots[i];add(a.innerText||a.textContent||'',a.href);" +
-            "if(chapters.length>=300)break;" +
-            "}" +
-            "if(chapters.length<3){" +
-            "var all=document.querySelectorAll('a[href]');" +
-            "var re=/第\\s*[\\d零一二三四五六七八九十百千两]+\\s*[章节回话话集]|Chapter\\s*\\d+|话\\s*\\d+|第\\d+话/i;" +
-            "for(var j=0;j<all.length;j++){" +
-            "var t=(all[j].innerText||all[j].textContent||'').trim();" +
-            "if(t.length>40)continue;" +
-            "if(re.test(t)){add(t,all[j].href);}" +
-            "if(chapters.length>=300)break;" +
-            "}" +
-            "}" +
-            "var catalogHint='';" +
-            "if(chapters.length<3){" +
-            "var cas=document.querySelectorAll('a[href]');" +
-            "var reCat=/目录|目次|章节列表|回目录|返回目录|viewbook|index|catalog|toc/i;" +
-            "for(var ci=0;ci<cas.length;ci++){" +
-            "var ct=((cas[ci].innerText||cas[ci].textContent||'')+' '+(cas[ci].getAttribute('title')||'')).trim();" +
-            "if(reCat.test(ct)&&ct.length<24){catalogHint=abs(cas[ci].href);break;}" +
-            "}" +
-            "}" +
-            "var prev='',next='';" +
-            "var as=document.querySelectorAll('a[href]');" +
-            "for(var k=0;k<as.length;k++){" +
-            "var tx=((as[k].innerText||as[k].textContent||'')+' '+(as[k].getAttribute('title')||'')+' '+(as[k].getAttribute('aria-label')||'')).trim();" +
-            "if(/上一[章话集]|prev\\s*ch/i.test(tx)&&!prev)prev=abs(as[k].href);" +
-            "if(/下一[章话集]|next\\s*ch/i.test(tx)&&!next)next=abs(as[k].href);" +
-            "}" +
-            "var cur=norm(location.href);" +
-            "if(chapters.length<2){" +
-            "var ordered=[];" +
-            "if(prev)ordered.push({title:'上一章',url:prev});" +
-            "ordered.push({title:'当前章节',url:location.href});" +
-            "if(next)ordered.push({title:'下一章',url:next});" +
-            "chapters=ordered;" +
-            "seen={};for(var z=0;z<chapters.length;z++){seen[norm(chapters[z].url)]=1;}" +
-            "} else {" +
-            "var hasCur=false;for(var c=0;c<chapters.length;c++){if(norm(chapters[c].url)===cur){hasCur=true;break;}}" +
-            "if(!hasCur)chapters.unshift({title:'当前章节',url:location.href});" +
-            "}" +
-            "var series=location.href;" +
-            "if(chapters.length>=2){" +
-            "try{" +
-            "var p=chapters.map(function(ch){return norm(ch.url);});" +
-            "var common=p[0];" +
-            "for(var i2=1;i2<p.length;i2++){" +
-            "while(common&&p[i2].indexOf(common)!==0){common=common.slice(0,common.lastIndexOf('/'));if(!common)break;}" +
-            "}" +
-            "if(common&&common.length>12)series=common;" +
-            "}catch(e){}" +
-            "}" +
-            "return JSON.stringify({seriesUrl:series,chapters:chapters,prevChapter:prev||'',nextChapter:next||'',catalogHint:catalogHint||'',current:location.href});" +
-            "})();"
+    const val HAS_DIRECTORY = """(function(){
+      return !!document.querySelector('.chaplist-box,.chapter-list,.chapter_list,#chapterList,#chapter-list,.catalog,.catalogue,.list-chapter,.chapters,.comic-chapters,.episode-list,.listmain,.dirlist,.mulu,#mulu,#list dd,[class*="catalog__list"]');
+    })()"""
+
+    val SCRIPT = """
+        (function(){
+          const links = [];
+          const excluded = 'aside,.recommend,.recommendations,[class*="recommend"],.related,.advert,.ads,.ad,.rank,.comment,.comments';
+          const catalog = '.chapter-list,.chapter_list,#chapterList,.catalog,.catalogue,.list-chapter,.chapters,.comic-chapters,.episode-list,#chapter-list,.chaplist-box,.volume,.vol,#list,.listmain,.dirlist,.mulu,#mulu,[class*="chapter-list"],[class*="chapter_list"],[class*="catalog"]';
+          const text = el => ((el && (el.innerText || el.textContent)) || '').replace(/\s+/g,' ').trim();
+          const directory = false;
+          let size = 0;
+          for (const a of document.querySelectorAll('a[href],[data-url],[data-href],[data-link],option[value],link[rel="index"],link[rel="contents"]')) {
+            if (a.closest(excluded)) continue;
+            const scoped = !!a.closest(catalog);
+            if (directory && !scoped) continue;
+            const raw = a.getAttribute('data-url') || a.getAttribute('data-href') ||
+              a.getAttribute('data-link') || a.getAttribute('href') || a.getAttribute('value');
+            if (!raw || /^\s*(?:javascript:|data:|mailto:|#(?![!/]))/i.test(raw)) continue;
+            let u;
+            try { u = new URL(raw,document.baseURI); } catch(e) { continue; }
+            if (u.origin !== location.origin || u.href.length > 2048 || u.username || u.password) continue;
+            const label = text(a) || a.getAttribute('aria-label') || a.title ||
+              (a.tagName === 'LINK' ? a.rel : '') || (a.querySelector('img[alt]') || {}).alt || '';
+            if (!label || label.length>150) continue;
+            if (!a.getAttribute('href') && /^\s*\d+\s*$/.test(raw)) {
+              if (a.tagName === 'OPTION' || !/\/\d+$/.test(location.pathname) ||
+                  !/(?:上[一個个]?|前一|下[一個个]?|后一)[章回话話集节節篇]|(?:prev(?:ious)?|next)\s*(?:chapter|episode)/i.test(label)) continue;
+            }
+            const hint = [...new Set([a.title,a.getAttribute('aria-label'),a.rel].filter(Boolean))].join(' ').slice(0,80);
+            links.push([label,u.href,scoped,hint]);
+            size += u.href.length + label.length + hint.length;
+            if (links.length>=6000 || size>1300000) break;
+          }
+          const strip = document.querySelector('.readerContainer,.main_img,.comic-reader,.manga-reader,#readerarea,.chapter-images');
+          const pendingStrip = !!strip && (strip.querySelectorAll('img').length < 3 ||
+            !!strip.querySelector('img:not([src]),img[src*="loading"],img[src*="placeholder"]'));
+          const chapterButtons = !!document.querySelector('.catalog__item,.chapter-list button,.chapter_list button,[class*="chapter-item"],[class*="catalog-item"]');
+          return JSON.stringify({current:location.href,title:text(document.querySelector('h1')) || document.title,links,pendingStrip,chapterButtons});
+        })();
+    """.trimIndent()
+
+    val DIRECTORY_SCRIPT = SCRIPT.replace("const directory = false;", "const directory = true;")
 }

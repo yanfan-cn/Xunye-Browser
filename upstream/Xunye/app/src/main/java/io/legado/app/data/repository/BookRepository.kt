@@ -46,7 +46,7 @@ class BookRepository(
             val bookUrl = book?.bookUrl
             if (bookUrl.isNullOrEmpty()) return@withContext null
 
-            bookChapterDao.getChapterTitleByUrlAndIndex(bookUrl, chapterIndex)
+            bookChapterDao.getChapter(bookUrl, chapterIndex)?.title
         }
     }
 

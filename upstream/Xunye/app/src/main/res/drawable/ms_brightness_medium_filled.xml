@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Outlined, Copyright 2026 Google LLC, Apache-2.0.
+     Converted to vector by tools/material_symbols/generate.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="960" android:viewportHeight="960">
+    <path android:fillColor="#FF000000" android:pathData="M480 932 346 800H160V614L28 480L160 346V160H346L480 28L614 160H800V346L932 480L800 614V800H614ZM480 680Q563 680 621.5 621.5Q680 563 680 480Q680 397 621.5 338.5Q563 280 480 280ZM480 820 580 720H720V580L820 480L720 380V240H580L480 140L380 240H240V380L140 480L240 580V720H380ZM480 820 380 720H240V580L140 480L240 380V240H380L480 140L580 240H720V380L820 480L720 580V720H580Z" />
+</vector>

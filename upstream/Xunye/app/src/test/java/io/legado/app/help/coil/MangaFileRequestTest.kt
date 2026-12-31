@@ -34,7 +34,8 @@ import splitties.init.injectAsAppCtx
 import java.io.ByteArrayOutputStream
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [26, 35])
+// Exercise the API 26 fallback independently of the APK minimum SDK (28).
+@Config(manifest = Config.NONE, application = Application::class, sdk = [26, 35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MangaFileRequestTest {
     private val book = Book(bookUrl = "manga-file-render", name = "File render")

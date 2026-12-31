@@ -10,9 +10,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
+import io.legado.app.domain.model.settings.ThemeSettings
+import io.legado.app.domain.model.settings.isEyeProtectionConfigured
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 
+internal fun ThemeSettings.readerEyeProtection() = EyeProtectionUiState(
+    enabled = eyeProtectionEnabled,
+    intensity = colorTemperature,
+    autoNight = eyeProtectionAutoNight,
+    schedule = eyeProtectionSchedule,
+    startTime = eyeProtectionStartTime,
+    endTime = eyeProtectionEndTime,
+)
+
+// Both reader menus toggle the configuration, even outside the scheduled window.
+internal fun ThemeSettings.toggledEyeProtection(): ThemeSettings =
+    if (isEyeProtectionConfigured) {
+        copy(eyeProtectionEnabled = false, eyeProtectionAutoNight = false)
+    } else {
+        copy(eyeProtectionEnabled = true)
+    }
 
 object EyeProtection {
     const val MIN_INTENSITY = 0

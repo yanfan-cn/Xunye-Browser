@@ -1,12 +1,34 @@
 package io.legado.app.ui.book.read
 
+import io.legado.app.domain.model.settings.ThemeSettings
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalTime
 
 class EyeProtectionTest {
+
+    @Test
+    fun bothReaderMenusToggleTheSameConfigurationWithoutChangingScheduleOrStrength() {
+        val night = ThemeSettings(
+            eyeProtectionAutoNight = true,
+            colorTemperature = 73,
+            eyeProtectionSchedule = true,
+            eyeProtectionStartTime = "20:30",
+            eyeProtectionEndTime = "06:10",
+        )
+        val off = night.toggledEyeProtection()
+        assertEquals(night.copy(eyeProtectionAutoNight = false), off)
+        val manual = off.toggledEyeProtection()
+        assertEquals(
+            EyeProtectionUiState(true, 73, false, true, "20:30", "06:10"),
+            manual.readerEyeProtection(),
+        )
+        assertEquals(off, manual.toggledEyeProtection())
+        assertEquals(off, manual.copy(eyeProtectionAutoNight = true).toggledEyeProtection())
+    }
 
     @Test
     fun `跟随深色模式开启时护眼配置视为已启用`() {

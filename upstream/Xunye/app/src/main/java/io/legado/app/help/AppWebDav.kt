@@ -206,11 +206,25 @@ object AppWebDav {
      * @param fileName 备份文件名
      */
     @Throws(Exception::class)
+    private fun requireBackupAuthorization(): Authorization {
+        if (!NetworkUtils.isAvailable()) {
+            throw NoStackTraceException(appCtx.getString(R.string.x_infra_network_not_connected))
+        }
+        return authorization
+            ?: throw NoStackTraceException(appCtx.getString(R.string.x_infra_webdav_not_configured_short))
+    }
+
     suspend fun backUpWebDav(fileName: String) {
-        if (!NetworkUtils.isAvailable()) return
-        authorization?.let {
-            val putUrl = "$rootWebDavUrl$fileName"
-            WebDav(putUrl, it).upload(Backup.zipFilePath)
+        val auth = requireBackupAuthorization()
+        val root = rootWebDavUrl
+        val staged = WebDav(root + java.util.UUID.randomUUID() + ".part", auth)
+        try {
+            staged.upload(File(Backup.zipFilePath))
+            currentCoroutineContext().ensureActive()
+            staged.moveTo(WebDav(root + fileName, auth))
+        } catch (e: Exception) {
+            runCatching { staged.delete() }
+            throw e
         }
     }
 
@@ -234,8 +248,7 @@ object AppWebDav {
      * 上传背景图片
      */
     suspend fun upBgs(files: Array<File>) {
-        val authorization = authorization ?: return
-        if (!NetworkUtils.isAvailable()) return
+        val authorization = requireBackupAuthorization()
         val bgWebDavFiles = getAllBgWebDavFiles().getOrThrow()
             .map { it.displayName }
             .toSet()

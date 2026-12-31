@@ -968,7 +968,7 @@ private fun gridDef(id: String, actions: BrowserToolboxActions): ToolboxGridDef?
     "video_capsule" -> ToolboxGridDef(
         id,
         appCtx.getString(R.string.x_browser_a_video_capsule),
-        MaterialSymbol("videocam", autoMirror = false),
+        Symbols.Videocam,
     )
     "ad_block" -> ToolboxGridDef(
         id,

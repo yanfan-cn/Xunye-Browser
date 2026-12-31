@@ -244,6 +244,8 @@ class BackupConfigViewModel(
         io.legado.app.help.storage.BackupConfig.saveBackupDbIgnoreConfig()
     }
 
+    private var pendingBackupMode: String? = null
+
     private fun launchDirectoryPicker(runBackup: Boolean) {
         _uiState.update { it.copy(activeSheet = null) }
         _effects.tryEmit(
@@ -255,15 +257,23 @@ class BackupConfigViewModel(
     private fun saveBackupPath(path: String, runBackup: Boolean) {
         viewModelScope.launch {
             settingsGateway.update { it.copy(backupPath = path) }
-            if (runBackup && path.isNotEmpty()) requestBackup("both", path)
+            if (runBackup && path.isNotEmpty()) {
+                val mode = pendingBackupMode ?: if (settingsGateway.currentSettings.webDavAccount.isBlank()) "local" else "both"
+                pendingBackupMode = null
+                requestBackup(mode, path)
+            }
         }
     }
 
     private fun requestBackup(mode: String, selectedPath: String? = null) {
         _uiState.update { it.copy(activeSheet = null) }
         val path = selectedPath ?: _uiState.value.settings.backupPath.orEmpty()
-        if (path.isEmpty() && mode != "webdav") return
-        if (path.isNotEmpty() && !path.isContentScheme()) {
+        if (path.isEmpty() && mode != "webdav") {
+            pendingBackupMode = mode
+            launchDirectoryPicker(runBackup = true)
+            return
+        }
+        if (mode != "webdav" && !path.isContentScheme()) {
             _effects.tryEmit(BackupConfigEffect.RequestStoragePermission(path, mode))
         } else {
             performBackup(path, mode)

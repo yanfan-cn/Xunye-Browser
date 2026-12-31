@@ -1,5 +1,6 @@
 package io.legado.app.ui.browser
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,6 +57,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.onSizeChanged
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.legado.app.ui.main.bookCoverSharedElementKey
@@ -64,17 +68,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ripple
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -132,7 +139,6 @@ import io.legado.app.browser.engine.BrowserClipboardUrl
 import io.legado.app.browser.engine.BrowserInputLimits
 import io.legado.app.browser.engine.BrowserNtpSearchRows
 import io.legado.app.browser.engine.BrowserOmniboxSuggest
-import io.legado.app.browser.engine.BrowserSearchEngine
 import io.legado.app.browser.engine.BrowserShortcut
 import io.legado.app.browser.engine.BrowserShortcutStore
 import io.legado.app.browser.engine.BrowserTabManager
@@ -218,6 +224,8 @@ private fun animateNtpColor(target: Color, label: String): Color =
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun BrowserNtpScreen(
+    // An outgoing home can stay composed under the new web session during navigation.
+    searchSession: String?,
     incognito: Boolean,
     onIncognitoChange: (Boolean) -> Unit,
     onOpenUrl: (url: String, incognito: Boolean, omniboxLabel: String?) -> Unit,
@@ -230,6 +238,7 @@ fun BrowserNtpScreen(
     rootModifier: Modifier = Modifier,
     /** SPEC-018/040: tablet NTP layout (55% width, wallpaper, no corner chrome). */
     tabletLayout: Boolean = false,
+    homeVisible: Boolean = true,
     /** SPEC-177: phone fullscreen search open → hide main bottom bar. */
     onPhoneSearchActiveChange: (Boolean) -> Unit = {},
     /** SPEC-183: shared-element scopes for the reading-list card covers. */
@@ -245,10 +254,13 @@ fun BrowserNtpScreen(
     val wallpaperStore = remember { NtpWallpaperStore(context) }
     val shortcutStore = remember { BrowserShortcutStore(context) }
     val browseStore = remember { BrowseStore(context) }
-    var engine by remember { mutableStateOf(ntpPrefs.searchEngine()) }
-    var query by remember { mutableStateOf("") }
+    var query by remember(incognito) { mutableStateOf("") }
     var queryFocused by remember { mutableStateOf(false) }
     val fullscreenSearch = BrowserNtpSearchRows.opensFullscreen(tabletLayout)
+    val suggestions = rememberBrowserSuggestions(
+        query, queryFocused && !fullscreenSearch && searchSession != null, incognito, searchSession,
+    )
+    val engine = suggestions.engine
     var phoneSearchMounted by remember { mutableStateOf(false) }
     var phoneSearchExpanded by remember { mutableStateOf(false) }
     // SPEC-224: 废除搜索/IME 玻璃抑制。
@@ -301,8 +313,10 @@ fun BrowserNtpScreen(
     var engineMenu by remember { mutableStateOf(false) }
     var customizeMenu by remember { mutableStateOf(false) }
     // SPEC-296: one-shot "continue last page" offer for this process.
-    var continueOffer by remember { mutableStateOf<BrowserContinueStore.LastPage?>(null) }
-    var showContinueBanner by remember { mutableStateOf(false) }
+    var confirmExit by remember(incognito) { mutableStateOf(false) }
+    val clearGeneration by BrowserContinueStore.clears.collectAsState()
+    var continueOffer by remember(clearGeneration) { mutableStateOf<BrowserContinueStore.LastPage?>(null) }
+    var showContinueBanner by remember(clearGeneration) { mutableStateOf(false) }
     var editShortcut by remember { mutableStateOf<BrowserShortcut?>(null) }
     var addingShortcut by remember { mutableStateOf(false) }
     var coverBook by remember { mutableStateOf<Book?>(null) }
@@ -312,20 +326,23 @@ fun BrowserNtpScreen(
     var userWallpaperIds by remember { mutableStateOf(wallpaperStore.userIds()) }
     var showBookshelf by remember { mutableStateOf(ntpPrefs.showBookshelfCard) }
     var showShortcuts by remember { mutableStateOf(ntpPrefs.showShortcutGrid) }
-    // SPEC-088: news feed prefs (default all on); sources toggled in card menu.
     var newsFeedEnabled by remember { mutableStateOf(ntpPrefs.newsFeedEnabled) }
-    var newsSourceSina by remember { mutableStateOf(ntpPrefs.newsSourceSina) }
-    var newsSourceNetEase by remember { mutableStateOf(ntpPrefs.newsSourceNetEase) }
-    var newsSourceTencent by remember { mutableStateOf(ntpPrefs.newsSourceTencent) }
-    var newsSourceBbcZh by remember { mutableStateOf(ntpPrefs.newsSourceBbcZh) }
-    var newsSourceSspai by remember { mutableStateOf(ntpPrefs.newsSourceSspai) }
-    var newsItems by remember { mutableStateOf<List<BrowserNtpNews.Item>>(emptyList()) }
-    var newsLoading by remember { mutableStateOf(false) }
-    var newsLoadingMore by remember { mutableStateOf(false) }
-    var newsHasMore by remember { mutableStateOf(false) }
-    var newsSourceMenu by remember { mutableStateOf(false) }
+    var newsSources by remember(LocalConfiguration.current.locales[0]) { mutableStateOf(ntpPrefs.newsSources) }
+    val showNews = !incognito && newsFeedEnabled
+    var showSourceDialog by rememberSaveable(showNews) { mutableStateOf(false) }
     val ntpScrollState = rememberScrollState()
-    val newsScope = rememberCoroutineScope()
+    val wallpaperScope = rememberCoroutineScope()
+    // Each applied selection owns its items and jobs. Never display an old page under new filters.
+    val activeSources = newsSources.takeIf { showNews && it.enabledSources.isNotEmpty() }
+    var newsItems by remember(activeSources) { mutableStateOf<List<BrowserNtpNews.Item>>(emptyList()) }
+    var newsLoading by remember(activeSources) { mutableStateOf(activeSources != null) }
+    var newsLoadingMore by remember(activeSources) { mutableStateOf(false) }
+    var newsHasMore by remember(activeSources) { mutableStateOf(false) }
+    var refreshCount by remember(activeSources) { mutableIntStateOf(0) }
+    // Keep the card under the controls while the new first page replaces the old one.
+    val loadingHeight = remember(activeSources) {
+        if (ntpScrollState.value > 0) ntpScrollState.viewportSize else 0
+    }
     // SPEC-192: 滚动期间抑制液态玻璃采样，静止后恢复。
     // SPEC-224: 废除 NTP 滚动玻璃抑制。
     // SPEC-098: arm before sync; remount at 0 must not wipe saved offset (web ScrollMemory pattern).
@@ -348,7 +365,7 @@ fun BrowserNtpScreen(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        newsScope.launch {
+        wallpaperScope.launch {
             val id = withContext(Dispatchers.IO) { wallpaperStore.import(uri) } ?: return@launch
             wallpaperId = id
             userWallpaperIds = wallpaperStore.userIds()
@@ -372,9 +389,9 @@ fun BrowserNtpScreen(
 
     // SPEC-296: only the first non-incognito home visit of this process gets the offer.
     // Restore-on-launch and the prompt are mutually exclusive, so never show both.
-    val continueBannerLandscape =
-        LocalConfiguration.current.orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val orientation = LocalConfiguration.current.orientation
+    val phonePortrait = TabletBrowserLayout.isPhonePortrait(tabletLayout, orientation)
+    val continueBannerLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
     LaunchedEffect(
         incognito,
         tabletLayout,
@@ -416,98 +433,19 @@ fun BrowserNtpScreen(
         }
     }
 
-    fun anyNewsSource() =
-        newsSourceSina || newsSourceNetEase || newsSourceTencent ||
-            newsSourceBbcZh || newsSourceSspai
-
-    fun newsFlags() = BrowserNtpNews.SourceFlags(
-        sina = newsSourceSina,
-        netEase = newsSourceNetEase,
-        tencent = newsSourceTencent,
-        bbcZh = newsSourceBbcZh,
-        sspai = newsSourceSspai,
-    )
-
-    fun refreshNews(force: Boolean) {
-        if (incognito || !newsFeedEnabled) return
-        if (!anyNewsSource()) {
-            newsItems = emptyList()
-            newsLoading = false
-            newsHasMore = false
-            return
-        }
-        newsScope.launch {
-            val flags = newsFlags()
-            if (!force) {
-                BrowserNtpNews.cached(flags)?.let {
-                    newsItems = it
-                    newsHasMore = BrowserNtpNews.hasMore(flags)
-                    newsLoading = false
-                    return@launch
-                }
-            }
-            // SPEC-094: manual refresh always shows feedback (even when list non-empty).
-            newsLoading = true
+    // A new selection cancels the previous load. Only explicit refresh bypasses the cache.
+    LaunchedEffect(firstFrameDone, activeSources, refreshCount) {
+        if (!firstFrameDone || activeSources == null) return@LaunchedEffect
+        val force = refreshCount > 0
+        newsLoading = true
+        newsHasMore = false
+        try {
             if (force) BrowserNtpNews.invalidateCache()
-            newsItems = withContext(Dispatchers.IO) {
-                BrowserNtpNews.load(flags, force = force)
-            }
-            newsHasMore = BrowserNtpNews.hasMore(flags)
+            newsItems = BrowserNtpNews.load(activeSources, force = force)
+            newsHasMore = BrowserNtpNews.hasMore(activeSources)
+        } finally {
             newsLoading = false
         }
-    }
-
-    fun loadMoreNews() {
-        if (incognito || !newsFeedEnabled || newsLoading || newsLoadingMore || !newsHasMore) return
-        if (!anyNewsSource()) return
-        newsScope.launch {
-            val flags = newsFlags()
-            newsLoadingMore = true
-            newsItems = withContext(Dispatchers.IO) {
-                BrowserNtpNews.loadMore(flags)
-            }
-            newsHasMore = BrowserNtpNews.hasMore(flags)
-            newsLoadingMore = false
-        }
-    }
-
-    // SPEC-088: load when enabled/source changes; cache avoids auto-refresh on return.
-    LaunchedEffect(
-        firstFrameDone,
-        incognito,
-        newsFeedEnabled,
-        newsSourceSina,
-        newsSourceNetEase,
-        newsSourceTencent,
-        newsSourceBbcZh,
-        newsSourceSspai,
-    ) {
-        if (!firstFrameDone || incognito || !newsFeedEnabled) {
-            newsItems = emptyList()
-            newsLoading = false
-            newsHasMore = false
-            return@LaunchedEffect
-        }
-        if (!anyNewsSource()) {
-            newsItems = emptyList()
-            newsLoading = false
-            newsHasMore = false
-            return@LaunchedEffect
-        }
-        val flags = newsFlags()
-        // SPEC-094: prefer cache (3h TTL) — returning from article must not force refresh.
-        BrowserNtpNews.cached(flags)?.let {
-            newsItems = it
-            newsHasMore = BrowserNtpNews.hasMore(flags)
-            newsLoading = false
-            return@LaunchedEffect
-        }
-        if (newsItems.isEmpty()) newsLoading = true
-        newsItems = withContext(Dispatchers.IO) {
-            BrowserNtpNews.load(flags, force = false)
-        }
-        newsHasMore = BrowserNtpNews.hasMore(flags)
-        newsLoading = false
     }
 
     // SPEC-098: restore like AwContentsHostView.restoreScrollY — wait for list, retry while height grows.
@@ -520,7 +458,7 @@ fun BrowserNtpScreen(
             return@LaunchedEffect
         }
         // Do not settle on pre-news maxValue; wait until feed rows exist when enabled.
-        if (newsFeedEnabled && !incognito && anyNewsSource() && newsItems.isEmpty()) {
+        if (activeSources != null && newsLoading && newsItems.isEmpty()) {
             return@LaunchedEffect
         }
         repeat(40) { attempt ->
@@ -541,19 +479,23 @@ fun BrowserNtpScreen(
         BrowserNtpScrollMemory.markRestored()
     }
 
-    // SPEC-094: near bottom → append next page.
-    LaunchedEffect(ntpScrollState, newsHasMore, newsLoadingMore, newsItems.size) {
+    // SPEC-094: append near the bottom, cancelling the pending page on refresh or source changes.
+    LaunchedEffect(ntpScrollState, activeSources, newsHasMore, newsLoading, newsItems.size) {
+        if (activeSources == null || !newsHasMore || newsLoading) return@LaunchedEffect
         snapshotFlow { ntpScrollState.value to ntpScrollState.maxValue }
             .collect { (value, max) ->
-                if (!newsHasMore || newsLoadingMore || newsLoading) return@collect
-                if (max <= 0) return@collect
-                if (value >= max - 1200) {
-                    loadMoreNews()
+                if (max <= 0 || value < max - 1200 || newsLoading || !newsHasMore) return@collect
+                newsLoadingMore = true
+                try {
+                    newsItems = BrowserNtpNews.loadMore(activeSources)
+                    newsHasMore = BrowserNtpNews.hasMore(activeSources)
+                } finally {
+                    newsLoadingMore = false
                 }
             }
     }
 
-    fun submit() {
+    fun submit(suggestion: String? = null) {
         // SPEC-278: over-long text is rejected with a visible reason, never silently dropped.
         if (BrowserInputLimits.exceedsSubmitLimit(query)) {
             context.toastOnUi(
@@ -564,8 +506,8 @@ fun BrowserNtpScreen(
             )
             return
         }
-        val raw = query.trim()
-        val url = resolveBrowserNavigationInput(raw, engine)
+        val raw = suggestion ?: query.trim()
+        val url = if (suggestion != null) engine.buildSearchUrl(raw) else resolveBrowserNavigationInput(raw, engine)
         if (url.isEmpty()) return
         keyboardController?.hide()
         focusManager.clearFocus(force = true)
@@ -632,18 +574,13 @@ fun BrowserNtpScreen(
         animationSpec = tween(400),
         label = "ntpShortcutLabelColor",
     )
-    // SPEC-129: dark wallpaper / dark NTP → light status-bar icons (readable on dark).
-    // SPEC-147 R12: 改走 StatusBarAppearance 仲裁器——nav3 重锚页面时 effect 会在
-    // 同一帧销毁重建，仲裁器延迟一帧恢复默认，可被重新登记取消，避免图标翻转。
-    // SPEC-158: light built-in presets keep dark icons; scrim (Bing, photo, dark theme) uses light icons.
-    val appIsDark = LegadoTheme.isDark
-    val lightStatusIcons = ntpDark || wallpaperScrim > 0f
-    DisposableEffect(lightStatusIcons, appIsDark) {
-        io.legado.app.base.StatusBarAppearance.request("ntp", lightStatusIcons)
-        onDispose {
-            io.legado.app.base.StatusBarAppearance.release("ntp")
-        }
+    val photo = when {
+        dailyWallpaperVisible -> wallpaperUrl
+        userWallpaperVisible -> wallpaperStore.fileFor(wallpaperId).takeIf { it.isFile }
+        else -> null
     }
+    var photoTop by remember(photo, phonePortrait) { mutableStateOf<Int?>(null) }
+    val onPhotoTop: ((Int?) -> Unit)? = if (phonePortrait) { color -> photoTop = color } else null
     Box(
         modifier = rootModifier
             .fillMaxSize()
@@ -674,18 +611,10 @@ fun BrowserNtpScreen(
                     exit = fadeOut(animationSpec = tween(400)),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        if (dailyWallpaperVisible) {
-                            SubcomposeAsyncImage(
-                                model = wallpaperUrl,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
+                        if (photo != null) {
+                            NtpWallpaperPhoto(photo, Modifier.fillMaxSize(), onPhotoTop)
                         } else {
-                            NtpWallpaperLayer(
-                                wallpaperId = wallpaperId,
-                                userFile = wallpaperStore.fileFor(wallpaperId),
-                            )
+                            NtpWallpaperLayer(wallpaperId)
                         }
                         if (wallpaperScrim > 0f) {
                             Box(
@@ -698,29 +627,48 @@ fun BrowserNtpScreen(
                 }
         }
 
-        // SPEC-160: top gradient translucent mask (no blur) for chrome readability.
-        // SPEC-203: tablet NTP skips the top scrim; phone keeps it.
-        if (!tabletLayout) {
-            val scrimBase = if (LegadoTheme.isDark) {
-                BrowserUiTokens.PageBgDark
-            } else {
-                BrowserUiTokens.PageBgLight
+        // Only portrait phones track the card. Discard old coordinates on rotation.
+        val trackNews = phonePortrait && showNews
+        val newsTop = remember(trackNews) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+        var chromeHeight by remember(trackNews) { mutableIntStateOf(0) }
+        val fade = with(LocalDensity.current) { BrowserUiTokens.NtpNewsFadeDistance.toPx() }
+        val newsStrength = remember(newsTop, fade) {
+            derivedStateOf {
+                BrowserUiTokens.newsScrimProgress(
+                    newsTop.floatValue - ntpRootTop, chromeHeight.toFloat(), fade,
+                )
             }
-            val scrimEdge = BrowserUiTokens.ntpScrimEdgeAlpha(isDark = LegadoTheme.isDark)
+        }
+        val scrimBase = if (LegadoTheme.isDark) BrowserUiTokens.PageBgDark else BrowserUiTokens.PageBgLight
+        if (phonePortrait && homeVisible && !phoneSearchMounted) {
+            val background = when {
+                photo != null -> photoTop ?: pageBg.toArgb()
+                !presetWallpaperVisible -> pageBg.toArgb()
+                NtpWallpaperIds.isGradient(wallpaperId) -> ntpGradientTop(wallpaperId).toArgb()
+                else -> NtpWallpaperPalette.averageArgb(wallpaperId)
+            }
+            NtpStatusBarEffect(background, wallpaperScrim, scrimBase.toArgb(), newsStrength)
+        }
+        if (trackNews) {
+            val barHeight = with(LocalDensity.current) { chromeHeight.toDp() }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(1.5f)
                     .fillMaxWidth()
-                    .height(BrowserUiTokens.NtpScrimHeightTop)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                scrimBase.copy(alpha = scrimEdge),
-                                scrimBase.copy(alpha = 0f),
-                            ),
-                        ),
-                    ),
+                    .height(maxOf(BrowserUiTokens.NtpScrimHeightTop, barHeight + 32.dp))
+                    .drawWithCache {
+                        val clear = scrimBase.copy(alpha = 0f)
+                        val news = Brush.verticalGradient(
+                            0f to scrimBase.copy(alpha = NtpNewsTopAlpha),
+                            0.55f to scrimBase.copy(alpha = 0.72f),
+                            1f to clear,
+                        )
+                        onDrawBehind {
+                            val strength = newsStrength.value
+                            if (strength > 0f) drawRect(news, alpha = strength)
+                        }
+                    },
             )
         }
 
@@ -730,6 +678,7 @@ fun BrowserNtpScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .zIndex(2f)
+                .then(if (trackNews) Modifier.onSizeChanged { chromeHeight = it.height } else Modifier)
                 .then(
                     if (tabletLayout) {
                         // SPEC-168: no full-width blank band. The menu sits on its own.
@@ -839,7 +788,7 @@ fun BrowserNtpScreen(
             onContinue = {
                 val page = continueOffer
                 showContinueBanner = false
-                if (page != null) {
+                if (page != null && BrowserContinueStore.lastPage() == page) {
                     BrowserTabManager.resumeUserUrl(page.url, page.title)
                 }
             },
@@ -868,11 +817,8 @@ fun BrowserNtpScreen(
 
         // SPEC-126: tablet — full-width scroll so left/right blank areas also scroll;
         // content column stays 75%/55% centered; no large bottom placeholder.
-        val orientation = LocalConfiguration.current.orientation
-        val tabletPortrait = orientation ==
-            android.content.res.Configuration.ORIENTATION_PORTRAIT
-        val phoneLandscape = !tabletLayout &&
-            orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val tabletPortrait = orientation == Configuration.ORIENTATION_PORTRAIT
+        val phoneLandscape = !tabletLayout && orientation == Configuration.ORIENTATION_LANDSCAPE
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1038,7 +984,6 @@ fun BrowserNtpScreen(
                             onDismiss = { engineMenu = false },
                             selected = engine,
                             onSelect = {
-                                engine = it
                                 ntpPrefs.searchEngineId = it.id
                             },
                             textColor = textColor,
@@ -1071,7 +1016,10 @@ fun BrowserNtpScreen(
                     } else {
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            suggestions.onEdit(it)
+                            query = it
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .onFocusChanged { fs ->
@@ -1155,9 +1103,7 @@ fun BrowserNtpScreen(
                             bg = if (incognito) BrowserUiTokens.Primary else Color.Transparent,
                             onClick = {
                                 if (incognito) {
-                                    BrowserNtpPrefs.clearIncognitoData()
-                                    onIncognitoChange(false)
-                                    context.toastOnUi(context.getString(R.string.x_browser_a_incognito_exited))
+                                    confirmExit = true
                                 } else {
                                     onIncognitoChange(true)
                                     context.toastOnUi(context.getString(R.string.x_browser_a_incognito_entered))
@@ -1191,10 +1137,14 @@ fun BrowserNtpScreen(
                 }
             }
 
-            if (!fullscreenSearch && (querySuggestions.isNotEmpty() || clipboardUrl != null)) {
+            if (!fullscreenSearch &&
+                (suggestions.words.isNotEmpty() || querySuggestions.isNotEmpty() || clipboardUrl != null)
+            ) {
                 Spacer(modifier = Modifier.height(10.dp))
                 BrowserOmniboxSuggestPanel(
                     items = querySuggestions,
+                    words = suggestions.words,
+                    onSearch = { submit(it) },
                     onSelect = { openSuggest(it) },
                     clipboardUrl = clipboardUrl,
                     onClipboardSelect = { openClipboardLink(it) },
@@ -1359,12 +1309,22 @@ fun BrowserNtpScreen(
             // SPEC-084/087: optional news feed (hidden in incognito).
             // SPEC-219: same sibling glass stack as 阅读列表 — Surface+glass on Android 17
             // liquid glass painted a solid gray slab.
-            if (!incognito && newsFeedEnabled) {
+            if (showNews) {
                 Spacer(modifier = Modifier.height(BrowserUiTokens.SpaceXl))
                 val newsFill = ntpGlassOverlayAlpha()
                 val newsBg = colors.fieldBg.copy(alpha = newsFill)
                 val newsShape = RoundedCornerShape(BrowserUiTokens.CardCorner)
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = with(LocalDensity.current) {
+                            if (newsLoading && newsItems.isEmpty()) loadingHeight.toDp() else 0.dp
+                        })
+                        .then(
+                            if (trackNews) Modifier.onGloballyPositioned { newsTop.floatValue = it.positionInWindow().y }
+                            else Modifier,
+                        ),
+                ) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -1387,7 +1347,7 @@ fun BrowserNtpScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(
-                                onClick = { newsSourceMenu = true },
+                                onClick = { showSourceDialog = true },
                                 modifier = Modifier.size(BrowserUiTokens.ControlMedium),
                             ) {
                                 SymbolIcon(
@@ -1398,8 +1358,11 @@ fun BrowserNtpScreen(
                                 )
                             }
                             IconButton(
-                                onClick = { refreshNews(force = true) },
-                                enabled = !newsLoading,
+                                onClick = {
+                                    newsLoading = true
+                                    refreshCount++
+                                },
+                                enabled = activeSources != null && !newsLoading,
                                 modifier = Modifier.size(BrowserUiTokens.ControlMedium),
                             ) {
                                 SymbolIcon(
@@ -1409,6 +1372,9 @@ fun BrowserNtpScreen(
                                     size = 22.dp,
                                 )
                             }
+                        }
+                        if (newsSources.skipped.isNotEmpty() || newsSources.partial.isNotEmpty()) {
+                            SkippedNewsSources(newsSources, colors.secondaryText)
                         }
                         when {
                             newsLoading && newsItems.isEmpty() -> {
@@ -1447,7 +1413,11 @@ fun BrowserNtpScreen(
                             }
                             newsItems.isEmpty() -> {
                                 Text(
-                                    stringResource(R.string.x_browser_a_news_empty),
+                                    stringResource(
+                                        if (newsSources.sources.isEmpty()) R.string.x_browser_a_news_none_selected
+                                        else if (activeSources == null) R.string.x_browser_a_news_no_topics
+                                        else R.string.x_browser_a_news_empty
+                                    ),
                                     color = colors.secondaryText,
                                     fontSize = 13.sp,
                                     modifier = Modifier
@@ -1490,34 +1460,32 @@ fun BrowserNtpScreen(
             } // inner content width column (SPEC-126)
         }
 
-        if (newsSourceMenu && !incognito) {
-            NtpNewsSourceMenu(
-                sina = newsSourceSina,
-                netEase = newsSourceNetEase,
-                tencent = newsSourceTencent,
-                bbcZh = newsSourceBbcZh,
-                sspai = newsSourceSspai,
-                textColor = colors.primaryText,
-                onDismiss = { newsSourceMenu = false },
-                onSina = {
-                    newsSourceSina = it
-                    ntpPrefs.newsSourceSina = it
+        if (confirmExit && incognito) {
+            AlertDialog(
+                onDismissRequest = { confirmExit = false },
+                title = { Text(stringResource(R.string.x_browser_a_exit_incognito)) },
+                text = { Text(stringResource(R.string.x_browser_a_exit_incognito_all)) },
+                dismissButton = {
+                    TextButton(onClick = { confirmExit = false }) { Text(stringResource(R.string.cancel)) }
                 },
-                onNetEase = {
-                    newsSourceNetEase = it
-                    ntpPrefs.newsSourceNetEase = it
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmExit = false
+                        onIncognitoChange(false)
+                        BrowserNtpPrefs.clearIncognitoData()
+                        context.toastOnUi(context.getString(R.string.x_browser_a_incognito_exited))
+                    }) { Text(stringResource(R.string.x_browser_a_exit_incognito)) }
                 },
-                onTencent = {
-                    newsSourceTencent = it
-                    ntpPrefs.newsSourceTencent = it
-                },
-                onBbcZh = {
-                    newsSourceBbcZh = it
-                    ntpPrefs.newsSourceBbcZh = it
-                },
-                onSspai = {
-                    newsSourceSspai = it
-                    ntpPrefs.newsSourceSspai = it
+            )
+        }
+        if (showNews && showSourceDialog) {
+            NtpNewsSourceDialog(
+                initial = newsSources,
+                onDismiss = { showSourceDialog = false },
+                onApply = { selection ->
+                    ntpPrefs.newsSources = selection
+                    newsSources = selection
+                    showSourceDialog = false
                 },
             )
         }
@@ -1630,15 +1598,14 @@ fun BrowserNtpScreen(
     )
         if (phoneSearchMounted) {
             PhoneNtpSearchOverlay(
+                searchSession = searchSession?.takeUnless { phoneSearchDismissAfterNav },
                 expanded = phoneSearchExpanded,
                 anchorTopPx = searchAnchorTop,
                 anchorLeftPx = searchAnchorLeft,
                 anchorWidthPx = searchAnchorWidth,
                 rootWidthPx = ntpRootWidth,
                 incognito = incognito,
-                engine = engine,
                 onEngineChange = {
-                    engine = it
                     ntpPrefs.searchEngineId = it.id
                 },
                 browseStore = browseStore,
@@ -1734,7 +1701,7 @@ private fun NtpNewsRow(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                stringResource(item.source.labelRes),
+                listOfNotNull(item.publisher, stringResource(item.source.labelRes)).distinct().joinToString(" · "),
                 color = secondaryText,
                 fontSize = 12.sp,
             )
@@ -1759,72 +1726,11 @@ private fun NtpNewsRow(
 }
 
 @Composable
-private fun NtpNewsSourceMenu(
-    sina: Boolean,
-    netEase: Boolean,
-    tencent: Boolean,
-    bbcZh: Boolean,
-    sspai: Boolean,
-    textColor: Color,
-    onDismiss: () -> Unit,
-    onSina: (Boolean) -> Unit,
-    onNetEase: (Boolean) -> Unit,
-    onTencent: (Boolean) -> Unit,
-    onBbcZh: (Boolean) -> Unit,
-    onSspai: (Boolean) -> Unit,
-) {
-    // SPEC-094: anchor above floating bottom bar (same liquid glass as home customize menu).
-    val density = LocalDensity.current
-    val bottomLift = with(density) {
-        (
-            BrowserUiTokens.BottomBarHeight +
-                BrowserUiTokens.FloatingChromeBottomGap +
-                BrowserUiTokens.FloatingChromeTopGap +
-                16.dp
-            ).roundToPx()
-    }
-    AnimatedMenuPopup(
-        alignment = MenuPopupAlignment.AboveEnd,
-        offset = IntOffset(x = with(density) { (-16).dp.roundToPx() }, y = -bottomLift),
-        onDismissRequest = onDismiss,
-    ) {
-        val shape = RoundedCornerShape(BrowserUiTokens.CardCorner)
-        Column(
-            modifier = Modifier
-                .width(220.dp)
-                .clip(shape)
-                .browserControlLiquidGlass(
-                    shape,
-                    interactive = false,
-                    readableOverlay = true,
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Text(stringResource(R.string.x_browser_a_sources), color = textColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            NtpCustomizeRow(stringResource(R.string.x_browser_a_news_sina), sina, textColor, onSina)
-            NtpCustomizeRow(stringResource(R.string.x_browser_a_news_netease), netEase, textColor, onNetEase)
-            NtpCustomizeRow(stringResource(R.string.x_browser_a_news_tencent), tencent, textColor, onTencent)
-            NtpCustomizeRow(stringResource(R.string.x_browser_a_news_bbc), bbcZh, textColor, onBbcZh)
-            NtpCustomizeRow(stringResource(R.string.x_browser_a_news_sspai), sspai, textColor, onSspai)
-        }
-    }
-}
-
-@Composable
-private fun NtpWallpaperLayer(
-    wallpaperId: String,
-    userFile: File?,
-) {
+private fun NtpWallpaperLayer(wallpaperId: String) {
     val drawable = ntpBuiltinDrawable(wallpaperId)
     when {
         drawable != null -> Image(
             painter = painterResource(drawable),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-        )
-        userFile != null && userFile.isFile -> AsyncImage(
-            model = userFile,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
@@ -1978,7 +1884,7 @@ private fun NtpCustomizePanel(
                         borderColor = textColor,
                         onClick = { onSelectWallpaper(id) },
                     ) {
-                        NtpWallpaperLayer(wallpaperId = id, userFile = null)
+                        NtpWallpaperLayer(wallpaperId = id)
                     }
                 }
                 userWallpaperIds.forEach { id ->

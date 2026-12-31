@@ -271,7 +271,7 @@ object BookHelp {
             val readableLength = HtmlFormatter.countReadableTextLength(content)
             val wordCount = StringUtils.wordCountFormat(readableLength)
             bookChapter.wordCount = wordCount
-            appDb.bookChapterDao.update(bookChapter)
+            appDb.bookChapterDao.upWordCount(book.bookUrl, bookChapter.url, wordCount)
         }
     }
 

@@ -90,10 +90,18 @@ class BrowserNtpNewsTest {
     }
 
     @Test
+    fun everySourceCombinationRoundTripsIndependentOfSelectionOrder() {
+        val sources = BrowserNtpNews.Source.entries
+        for (mask in 0 until (1 shl sources.size)) {
+            val chosen = sources.filterIndexed { index, _ -> (mask and (1 shl index)) != 0 }
+            val saved = BrowserNtpNews.SourceFlags.fromIds(chosen.reversed().map { it.id })
+            assertEquals(chosen, saved.enabledSources)
+        }
+    }
+
+    @Test
     fun cached_missWithoutLoad() {
-        val flags = BrowserNtpNews.SourceFlags(
-            sina = true, netEase = false, tencent = false, bbcZh = false, sspai = false,
-        )
+        val flags = BrowserNtpNews.SourceFlags(setOf(BrowserNtpNews.Source.Sina))
         assertNull(BrowserNtpNews.cached(flags))
     }
 }

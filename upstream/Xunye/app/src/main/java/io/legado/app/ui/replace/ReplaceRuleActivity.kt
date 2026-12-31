@@ -4,14 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,8 +14,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import io.legado.app.base.BaseComposeActivity
-import io.legado.app.ui.main.NavMotion
 import io.legado.app.domain.model.settings.effectivePredictiveBackEnabled
+import io.legado.app.ui.main.NavMotion
 import io.legado.app.ui.replace.edit.ReplaceEditRouteScreen
 import io.legado.app.ui.replace.edit.ReplaceEditViewModel
 import io.legado.app.ui.theme.LocalAppUiConfiguration
@@ -71,78 +63,13 @@ class ReplaceRuleActivity : BaseComposeActivity() {
                 context?.setResult(RESULT_OK)
             }
 
+            val stationary = NavMotion.liquidGlassActive()
             NavDisplay(
+                modifier = NavMotion.backdrop(stationary),
                 backStack = backStack,
-                transitionSpec = {
-                    (slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisSlideMs,
-                            easing = FastOutSlowInEasing
-                        ),
-                        initialOffset = { fullWidth -> fullWidth }
-                    ) + fadeIn(
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisFadeMs,
-                            easing = LinearOutSlowInEasing
-                        )
-                    )) togetherWith (slideOutOfContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisSlideMs,
-                            easing = FastOutSlowInEasing
-                        ),
-                        targetOffset = { fullWidth -> fullWidth / 4 }
-                    ) + fadeOut(
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisFadeMs,
-                            easing = LinearOutSlowInEasing
-                        )
-                    ))
-                },
-                popTransitionSpec = {
-                    (slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisSlideMs,
-                            easing = FastOutSlowInEasing
-                        ),
-                        initialOffset = { fullWidth -> -fullWidth / 4 }
-                    ) + fadeIn(
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisFadeMs,
-                            easing = LinearOutSlowInEasing
-                        )
-                    )) togetherWith (scaleOut(
-                        targetScale = 0.8f,
-                        animationSpec = tween(
-                            durationMillis = NavMotion.SettingsAxisSlideMs,
-                            easing = FastOutSlowInEasing
-                        )
-                    ) + fadeOut(
-                        animationSpec = tween(durationMillis = NavMotion.SettingsAxisFadeMs)
-                    ))
-                },
-                predictivePopTransitionSpec = { _ ->
-                    (slideIntoContainer(
-                        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-                        animationSpec = tween(
-                            easing = FastOutSlowInEasing
-                        ),
-                        initialOffset = { fullWidth -> -fullWidth / 4 }
-                    ) + fadeIn(
-                        animationSpec = tween(
-                            easing = LinearOutSlowInEasing
-                        )
-                    )) togetherWith (scaleOut(
-                        targetScale = 0.8f,
-                        animationSpec = tween(
-                            easing = FastOutSlowInEasing
-                        )
-                    ) + fadeOut(
-                        animationSpec = tween()
-                    ))
-                },
+                transitionSpec = { NavMotion.push(this, stationary) },
+                popTransitionSpec = { NavMotion.pop(stationary) },
+                predictivePopTransitionSpec = { _ -> NavMotion.pop(stationary) },
                 onBack = {
                     leaveScreen {
                         if (backStack.size > 1) {

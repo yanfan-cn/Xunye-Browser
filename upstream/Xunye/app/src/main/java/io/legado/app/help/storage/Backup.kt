@@ -12,6 +12,7 @@ import io.legado.app.data.appDb
 import io.legado.app.domain.gateway.BackupSettingsGateway
 import io.legado.app.domain.gateway.ReadStyleGateway
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.R
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.book.isLocal
@@ -40,8 +41,8 @@ import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import splitties.init.appCtx
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import io.legado.app.data.entities.RuleSubType
+import java.util.UUID
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,7 +72,6 @@ object Backup {
             "bookmark.json",
             "bookMarking.json",
             "bookGroup.json",
-            "bookSource.json",
             "rssSources.json",
             "rssStar.json",
             "replaceRule.json",
@@ -122,12 +122,9 @@ object Backup {
             Coroutine.async {
                 BackupRestoreLock.withLock {
                     if (shouldBackup()) {
-                        val backupZipFileName = getNowZipFileName()
-                        if (!AppWebDav.hasBackUp(backupZipFileName)) {
-                            backup(context, backupSettingsGateway.currentSettings.backupPath)
-                        } else {
-                            LocalConfig.lastBackup = System.currentTimeMillis()
-                        }
+                        val settings = backupSettingsGateway.currentSettings
+                        val mode = if (settings.webDavAccount.isNotBlank()) "both" else "local"
+                        backup(context, settings.backupPath, mode)
                     }
                 }
             }.onError {
@@ -144,9 +141,15 @@ object Backup {
         }
     }
 
-    private suspend fun backup(context: Context, path: String?, mode: String = "both") {
-        LogUtils.d(TAG, "开始备份 path:$path")
-        LocalConfig.lastBackup = System.currentTimeMillis()
+    private suspend fun backup(context: Context, path: String?, mode: String) {
+        try {
+            writeBackup(context, path, mode)
+        } finally {
+            clearCache()
+        }
+    }
+
+    private suspend fun writeBackup(context: Context, path: String?, mode: String) {
         val aes = BackupAES()
         FileUtils.delete(backupPath)
         writeListToJson(
@@ -161,9 +164,6 @@ object Backup {
         }
         if (BackupConfig.dbIsNotIgnored("bookGroup", true)) {
             writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", backupPath)
-        }
-        if (BackupConfig.dbIsNotIgnored("bookSource", true)) {
-            writeListToJson(appDb.bookSourceDao.all, "bookSource.json", backupPath)
         }
         if (BackupConfig.dbIsNotIgnored("rssSource", true)) {
             writeListToJson(appDb.rssSourceDao.all, "rssSources.json", backupPath)
@@ -183,7 +183,7 @@ object Backup {
             writeListToJson(appDb.searchKeywordDao.all, "searchHistory.json", backupPath)
         }
         if (BackupConfig.dbIsNotIgnored("sourceSub", true)) {
-            writeListToJson(appDb.ruleSubDao.all, "sourceSub.json", backupPath)
+            writeListToJson(appDb.ruleSubDao.all.filterNot { it.type == RuleSubType.BOOK_SOURCE }, "sourceSub.json", backupPath)
         }
         if (BackupConfig.dbIsNotIgnored("txtTocRule", true)) {
             writeListToJson(appDb.txtTocRuleDao.all, "txtTocRule.json", backupPath)
@@ -296,48 +296,34 @@ object Backup {
             .filter(File::isFile)
             .map(File::getAbsolutePath)
         FileUtils.delete(zipFilePath)
-        FileUtils.delete(zipFilePath.replace("tmp_", ""))
         val backupFileName = if (backupSettingsGateway.currentSettings.onlyLatestBackup) {
             "backup.zip"
         } else {
             zipFileName
         }
-        if (ZipUtils.zipFiles(paths, zipFilePath)) {
-            if (mode == "both" || mode == "local") {
+        val archive = File(zipFilePath)
+        if (!ZipUtils.zipFiles(paths, zipFilePath) || archive.length() == 0L) {
+            throw NoStackTraceException(context.getString(R.string.backup_error))
+        }
+        BackupDelivery.deliver(
+            mode,
+            local = {
                 when {
-                    path.isNullOrBlank() -> {
-                        copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
-                    }
-
-                    path.isContentScheme() -> {
-                        copyBackup(context, path.toUri(), backupFileName)
-                    }
-
-                    else -> {
-                        copyBackup(File(path), backupFileName)
-                    }
+                    path.isNullOrBlank() -> BackupDelivery.replace(archive, context.externalFiles, backupFileName)
+                    path.isContentScheme() -> copyBackup(context, path.toUri(), backupFileName)
+                    else -> BackupDelivery.replace(archive, File(path), backupFileName)
                 }
-            }
-            if (mode == "both" || mode == "webdav") {
-                try {
-                    AppWebDav.backUpWebDav(zipFileName)
-                } catch (e: Exception) {
-                    AppLog.put("上传备份至webdav失败\n$e", e)
-                }
-            }
-        }
-        FileUtils.delete(backupPath)
-        FileUtils.delete(zipFilePath)
-        currentCoroutineContext().ensureActive()
-        readStyleGateway.allBackgroundImagePaths().map {
-            if (it.contains(File.separator)) {
-                File(it)
-            } else {
-                appCtx.externalFiles.getFile("bg", it)
-            }
-        }.let {
-            AppWebDav.upBgs(it.toTypedArray())
-        }
+            },
+            remote = {
+                AppWebDav.upConfig()
+                val backgrounds = readStyleGateway.allBackgroundImagePaths().map {
+                    if (it.contains(File.separator)) File(it) else appCtx.externalFiles.getFile("bg", it)
+                }.filter { it.isFile }
+                if (backgrounds.isNotEmpty()) AppWebDav.upBgs(backgrounds.toTypedArray())
+                AppWebDav.backUpWebDav(zipFileName)
+            },
+            completed = { LocalConfig.lastBackup = System.currentTimeMillis() },
+        )
     }
 
     private suspend fun writeListToJson(list: List<Any>, fileName: String, path: String) {
@@ -356,30 +342,29 @@ object Backup {
         }
     }
 
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
     private fun copyBackup(context: Context, uri: Uri, fileName: String) {
-        val treeDoc = DocumentFile.fromTreeUri(context, uri)!!
-        treeDoc.findFile(fileName)?.delete()
-        val fileDoc = treeDoc.createFile("", fileName)
-            ?: throw NoStackTraceException("创建文件失败")
-        val outputS = fileDoc.openOutputStream()
-            ?: throw NoStackTraceException("打开OutputStream失败")
-        outputS.use {
-            FileInputStream(zipFilePath).use { inputS ->
-                inputS.copyTo(outputS)
+        fun failed(): Nothing = throw NoStackTraceException(context.getString(R.string.backup_error))
+        val tree = DocumentFile.fromTreeUri(context, uri) ?: failed()
+        val previous = tree.findFile(fileName)
+        val id = UUID.randomUUID()
+        val staged = tree.createFile("application/zip", "$id.zip") ?: failed()
+        var installed = false
+        try {
+            val source = File(zipFilePath)
+            staged.openOutputStream()?.use { out ->
+                source.inputStream().use { input -> input.copyTo(out) }
+            } ?: failed()
+            if (staged.length() != source.length()) failed()
+            if (previous != null && !previous.renameTo("$id.previous.zip")) failed()
+            try {
+                if (!staged.renameTo(fileName) || staged.name != fileName) failed()
+                installed = true
+            } finally {
+                if (!installed) previous?.renameTo(fileName)
             }
-        }
-    }
-
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
-    private fun copyBackup(rootFile: File, fileName: String) {
-        FileInputStream(File(zipFilePath)).use { inputS ->
-            val file = FileUtils.createFileIfNotExist(rootFile, fileName)
-            FileOutputStream(file).use { outputS ->
-                inputS.copyTo(outputS)
-            }
+            previous?.delete()
+        } finally {
+            if (!installed) staged.delete()
         }
     }
 

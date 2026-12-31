@@ -8,6 +8,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookProgress
 import io.legado.app.ui.book.manga.config.MangaScrollMode
+import io.legado.app.ui.book.read.EyeProtectionUiState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -37,6 +38,7 @@ data class MangaReaderUiState(
     val errorMessage: MangaReaderText? = null,
     val pendingMessages: ImmutableList<MangaReaderMessage> = persistentListOf(),
     val menuVisible: Boolean = false,
+    val eyeProtection: EyeProtectionUiState = EyeProtectionUiState(),
     val autoReadEnabled: Boolean = false,
     val activeSheet: MangaReaderSheet? = null,
     val activeDialog: MangaReaderDialog? = null,
@@ -155,7 +157,6 @@ data class MangaReaderSettings(
     val menuBottomBarLiquidGlass: Boolean = false,
     val menuBottomBarFloating: Boolean = true,
     val menuBottomBarBlur: Boolean = false,
-    val menuTopBarCompact: Boolean = false,
     val menuColorSource: Int = 0,
     val menuSeedColor: Color = Color(0xFF6750A4),
     val menuPaletteStyle: String = "tonalSpot",
@@ -210,7 +211,14 @@ sealed interface MangaReaderIntent {
     data object RefreshChapter : MangaReaderIntent
     data class OpenSettings(val category: MangaReaderSettingsCategory) : MangaReaderIntent
     data object CloseSettings : MangaReaderIntent
-    data object OpenSourceActions : MangaReaderIntent
+    data object OpenEyeProtection : MangaReaderIntent
+    data object ToggleEyeProtection : MangaReaderIntent
+    data class EyeProtectionEnabledChanged(val value: Boolean) : MangaReaderIntent
+    data class EyeProtectionIntensityChanged(val value: Int) : MangaReaderIntent
+    data class EyeProtectionAutoNightChanged(val value: Boolean) : MangaReaderIntent
+    data class EyeProtectionScheduleChanged(val value: Boolean) : MangaReaderIntent
+    data class EyeProtectionStartTimeChanged(val value: String) : MangaReaderIntent
+    data class EyeProtectionEndTimeChanged(val value: String) : MangaReaderIntent
     data object ToggleAutoRead : MangaReaderIntent
     data object DismissSheet : MangaReaderIntent
     data class UpdateSetting(
@@ -259,7 +267,7 @@ sealed interface MangaReaderIntent {
 
 sealed interface MangaReaderSheet {
     data object Catalog : MangaReaderSheet
-    data object SourceActions : MangaReaderSheet
+    data object EyeProtection : MangaReaderSheet
     data class PageActions(
         val pageKey: String,
         val companionPageKey: String? = null,
@@ -330,7 +338,6 @@ enum class MangaReaderSettingKey {
     MENU_BOTTOM_BAR_LIQUID_GLASS,
     MENU_BOTTOM_BAR_FLOATING,
     MENU_BOTTOM_BAR_BLUR,
-    MENU_TOP_BAR_COMPACT,
     MENU_COLOR_SOURCE,
     MENU_SEED_COLOR,
 }

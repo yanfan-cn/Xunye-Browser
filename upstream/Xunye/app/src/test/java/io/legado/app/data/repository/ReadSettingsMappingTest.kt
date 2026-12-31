@@ -14,11 +14,11 @@ import kotlin.reflect.full.primaryConstructor
 class ReadSettingsMappingTest {
 
     @Test
-    fun `gateway 持久化映射覆盖 ReadSettings 全部 112 个字段`() {
+    fun `gateway 持久化映射覆盖 ReadSettings 全部 121 个字段`() {
         val actualKeys = ReadSettings().toGatewayPrefMap().keys
         val expectedKeys = ReadSettings().expectedGatewayPrefMap().keys
 
-        assertEquals(112, actualKeys.size)
+        assertEquals(121, actualKeys.size)
         assertEquals(expectedKeys, actualKeys)
     }
 
@@ -151,6 +151,15 @@ private fun readSettingsMappingSamples(): List<ReadSettings> {
         clickActionBL = 1018,
         clickActionBC = 1019,
         clickActionBR = 1020,
+        clickActionScrollTL = 2001,
+        clickActionScrollTC = 2002,
+        clickActionScrollTR = 2003,
+        clickActionScrollML = 2004,
+        clickActionScrollMC = 2005,
+        clickActionScrollMR = 2006,
+        clickActionScrollBL = 2007,
+        clickActionScrollBC = 2008,
+        clickActionScrollBR = 2009,
         readMenuBgColor = 1021,
         readMenuAccentColor = 1022,
         readMenuContainerColor = 1023,
@@ -298,6 +307,15 @@ private fun ReadSettings.expectedGatewayPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.clickActionBL to clickActionBL,
     PreferKey.clickActionBC to clickActionBC,
     PreferKey.clickActionBR to clickActionBR,
+    PreferKey.clickActionScrollTL to clickActionScrollTL,
+    PreferKey.clickActionScrollTC to clickActionScrollTC,
+    PreferKey.clickActionScrollTR to clickActionScrollTR,
+    PreferKey.clickActionScrollML to clickActionScrollML,
+    PreferKey.clickActionScrollMC to clickActionScrollMC,
+    PreferKey.clickActionScrollMR to clickActionScrollMR,
+    PreferKey.clickActionScrollBL to clickActionScrollBL,
+    PreferKey.clickActionScrollBC to clickActionScrollBC,
+    PreferKey.clickActionScrollBR to clickActionScrollBR,
     PreferKey.fontFolder to fontFolder,
     PreferKey.readMenuBgColor to readMenuBgColor,
     PreferKey.readMenuAccentColor to readMenuAccentColor,

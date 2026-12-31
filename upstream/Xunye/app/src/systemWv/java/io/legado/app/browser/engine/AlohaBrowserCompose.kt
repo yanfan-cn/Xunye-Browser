@@ -1,6 +1,7 @@
 package io.legado.app.browser.engine
 
 import android.util.Log
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
@@ -20,7 +21,8 @@ fun AlohaBrowserCompose(
     incognito: Boolean = false,
     retainAcrossDispose: Boolean = false,
     sessionKey: String? = null,
-    clientFactory: () -> BrowserAwContentsClient = { BrowserAwContentsClient() },
+    onPageTouch: ((MotionEvent) -> Unit)? = null,
+    callbacksFactory: () -> BrowserPageCallbacks = { BrowserPageCallbacks(incognito = incognito) },
     onReady: (host: AwContentsHostView, client: BrowserAwContentsClient) -> Unit,
     onDestroyed: (() -> Unit)? = null,
 ) {
@@ -30,7 +32,8 @@ fun AlohaBrowserCompose(
             incognito = incognito,
             retainAcrossDispose = retainAcrossDispose,
             sessionKey = sessionKey,
-            clientFactory = clientFactory,
+            onPageTouch = onPageTouch,
+            callbacksFactory = callbacksFactory,
             onReady = onReady,
             onDestroyed = onDestroyed,
         )
@@ -43,7 +46,8 @@ private fun AlohaBrowserComposeInner(
     incognito: Boolean,
     retainAcrossDispose: Boolean,
     sessionKey: String?,
-    clientFactory: () -> BrowserAwContentsClient,
+    onPageTouch: ((MotionEvent) -> Unit)?,
+    callbacksFactory: () -> BrowserPageCallbacks,
     onReady: (host: AwContentsHostView, client: BrowserAwContentsClient) -> Unit,
     onDestroyed: (() -> Unit)?,
 ) {
@@ -53,14 +57,16 @@ private fun AlohaBrowserComposeInner(
         factory = { context ->
             val t0 = android.os.SystemClock.uptimeMillis()
             val diagKey = sessionKey ?: "ephemeral"
-            FrameLayout(context).apply {
+            val callbacks = callbacksFactory()
+            holder.callbacks = callbacks
+            BrowserPageContainer(context).apply {
                 clipChildren = false
                 clipToPadding = false
                 if (retainAcrossDispose && sessionKey != null) {
                     val (host, client) = BrowserSessionHolder.attachTo(
                         container = this,
                         incognito = incognito,
-                        clientFactory = clientFactory,
+                        callbacks = callbacks,
                         sessionKey = sessionKey,
                     )
                     holder.host = host
@@ -78,7 +84,8 @@ private fun AlohaBrowserComposeInner(
                         )
                     }
                     addView(host)
-                    val client = clientFactory()
+                    val client = BrowserAwContentsClient()
+                    client.pageBinding.bind(callbacks)
                     host.attach(client, incognito = incognito)
                     holder.host = host
                     holder.client = client
@@ -91,11 +98,14 @@ private fun AlohaBrowserComposeInner(
             }
         },
         update = { container ->
+            container.onPageTouch = onPageTouch
             holder.host = container.getChildAt(0) as? AwContentsHostView
         },
     )
     DisposableEffect(incognito, retainAcrossDispose, sessionKey) {
         onDispose {
+            holder.callbacks?.let { holder.client?.pageBinding?.unbind(it) }
+            holder.callbacks = null
             if (retainAcrossDispose) {
                 onDestroyed?.invoke()
                 holder.host = null
@@ -111,6 +121,7 @@ private fun AlohaBrowserComposeInner(
 }
 
 private class AlohaHolder {
+    var callbacks: BrowserPageCallbacks? = null
     var host: AwContentsHostView? = null
     var client: BrowserAwContentsClient? = null
 }

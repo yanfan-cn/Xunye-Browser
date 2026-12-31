@@ -1,5 +1,7 @@
 package io.legado.app.browser.engine
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,5 +58,38 @@ class BrowserSearchSuggestTest {
         assertTrue(BrowserSearchSuggest.parse("").isEmpty())
         assertTrue(BrowserSearchSuggest.parse("not-json").isEmpty())
         assertTrue(BrowserSearchSuggest.parse("""["q",[]]""").isEmpty())
+    }
+
+    @Test
+    fun addressesAndLongOrMultilinePastesNeverBuildARequest() {
+        val blocked = listOf(
+            "https://example.org/a?token=123", "www.example.org", "例子。测试", "127.0.0.1",
+            "localhost", "localhost:8080", "user@site", "about:blank", "file:///sdcard",
+            "foo/bar", "token=123", "a\nb", "x".repeat(129),
+        )
+        BrowserSearchEngine.entries.forEach { engine ->
+            blocked.forEach { assertNull(it, BrowserSearchSuggest.suggestUrl(engine, it)) }
+        }
+        assertEquals("安卓 平板", BrowserSearchSuggest.searchTerm("  安卓 平板  "))
+    }
+
+    @Test
+    fun parsesBingGroupsAndFiltersDuplicatesAndMalformedRows() {
+        val body = """{"AS":{"Results":[{"Suggests":[{"Txt":"Android"},{"Txt":"android"}]},
+            {"Suggests":[{"Txt":42},{"Txt":" 安卓 "}]},null]}}"""
+        assertEquals(listOf("Android", "安卓"), BrowserSearchSuggest.parse(body))
+        assertTrue(BrowserSearchSuggest.parse("""<html>["query",["wrong"]]</html>""").isEmpty())
+        assertTrue(BrowserSearchSuggest.parse("""{"data":{"sug_list":[{"content":" "}]}}""").isEmpty())
+    }
+
+    @Test
+    fun boundedResponseSupportsLegacyEncodingAndRejectsErrorPages() {
+        val raw = """["词",["词典","词语"]]"""
+        val bytes = raw.toByteArray(charset("GB18030"))
+        assertEquals(listOf("词典", "词语"), BrowserSearchSuggestClient.readSuggestions(bytes.toResponseBody()))
+        val html = raw.toResponseBody("text/html".toMediaType())
+        assertTrue(BrowserSearchSuggestClient.readSuggestions(html).isEmpty())
+        val oversized = (raw + " ".repeat(65536)).toResponseBody()
+        assertTrue(BrowserSearchSuggestClient.readSuggestions(oversized).isEmpty())
     }
 }

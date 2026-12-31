@@ -31,70 +31,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Aloha AwContentsClient with Xunye shield: ad intercept, external-app block, popup block.
  */
-class BrowserAwContentsClient(
-    private val onStatus: (String) -> Unit = {},
-    private val onNavigationOverride: ((String) -> Unit)? = null,
-    private val onPageFinishedExtra: ((String, String) -> Unit)? = null,
-    /** SPEC-094: document title as soon as Chromium reports it (tabs grid label). */
-    private val onTitleChanged: ((String, String) -> Unit)? = null,
-    /** SPEC-023: omnibox sync as soon as navigation starts. */
-    private val onUrlChanged: ((String) -> Unit)? = null,
-    private val onProgress: ((Int) -> Unit)? = null,
-    private val onMainFrameLoadStarted: (() -> Unit)? = null,
-    /** Return true if URL handled (cancel load). */
-    private val onOverrideUrl: ((String) -> Boolean)? = null,
-    private val isAdBlockEnabled: () -> Boolean = { true },
-    private val isPopupBlockEnabled: () -> Boolean = { true },
-    private val isExternalBlockEnabled: () -> Boolean = { true },
-    private val onExternalBlocked: ((String) -> Unit)? = null,
-    /**
-     * SPEC-156/268: custom-scheme / intent:// — host may show chooser (gesture +
-     * resolvable) or silently follow browser_fallback_url. Second arg is user gesture.
-     */
-    private val onExternalAppOpen: ((String, Boolean) -> Unit)? = null,
-    private val onPopupBlocked: (() -> Unit)? = null,
-    private val onConsoleBlockPick: ((String) -> Unit)? = null,
-    /** SPEC-134: when true, block all URL navigations (pick-to-block mode). */
-    private val isPickModeActive: () -> Boolean = { false },
-    private val onScrollDirection: ((String) -> Unit)? = null,
-    /** SPEC-279/280: position + velocity for scroll memory and the fast-scroll handle. */
-    private val onScrollMetrics: ((BrowserScrollMetrics) -> Unit)? = null,
-    private val userAgentProvider: () -> String = { BrowserUa.MOBILE },
-    /** SPEC-058: page-triggered downloads. */
-    private val onDownloadRequested: ((
-        url: String,
-        userAgent: String,
-        contentDisposition: String,
-        mimeType: String,
-        contentLength: Long,
-    ) -> Unit)? = null,
-    /**
-     * SPEC-095: main-frame load error. Return true if the host handled it
-     * (e.g. HTTPS→HTTP fallback) so the default error snack is skipped.
-     */
-    private val onMainFrameError: ((url: String, netError: Int, description: String) -> Boolean)? = null,
-    /** SPEC-131/222: HTML5 custom fullscreen view (flavor-agnostic callback). */
-    private val customViewShowHandler: ((View, BrowserCustomViewCallback) -> Unit)? = null,
-    private val customViewHideHandler: (() -> Unit)? = null,
-    /** SPEC-132: playable stream sniffed (HLS / media URL). */
-    private val onPlayableMedia: ((
-        url: String,
-        headersRaw: String,
-        documentUrl: String,
-        isHls: Boolean,
-    ) -> Unit)? = null,
-    /**
-     * SPEC-188: in-page HTML5 play/pause/destroy for media notification + leave-to-stop.
-     * playing=true on play; false on pause; null on destroy.
-     */
-    private val onPageMediaState: ((
-        playing: Boolean?,
-        mediaUrl: String,
-        documentUrl: String,
-        durationSec: Double,
-        isAudioOnly: Boolean,
-    ) -> Unit)? = null,
-) : AwContentsClient() {
+class BrowserAwContentsClient : AwContentsClient() {
+    internal val pageBinding = BrowserPageBinding()
+    private val callbacks get() = pageBinding.current
 
     val interceptHits = AtomicInteger(0)
     val navOverrideHits = AtomicInteger(0)
@@ -115,10 +54,10 @@ class BrowserAwContentsClient(
 
     override fun shouldInterceptRequest(request: AwWebResourceRequest): WebResourceResponseInfo? {
         val url = request.url ?: return null
-        if (BrowserAdRules.shouldBlock(url, isAdBlockEnabled())) {
+        if (BrowserAdRules.shouldBlock(url, callbacks.isAdBlockEnabled())) {
             val n = interceptHits.incrementAndGet()
-            Log.i(TAG, "ad-intercept #$n $url")
-            onStatus("广告拦截 #$n")
+            Log.i(TAG, "ad-intercept #$n")
+            callbacks.onStatus("广告拦截 #$n")
             return emptyBlockedResponse()
         }
         // SPEC-166: notice playable media, then let the page load it unchanged.
@@ -126,22 +65,22 @@ class BrowserAwContentsClient(
             "$k:$v"
         }
         if (BrowserVideoOfferBus.classifyPlayableUrl(url, lastUrl) != null) {
-            onPlayableMedia?.invoke(url, headerLines, lastUrl, url.contains(".m3u8", true))
+            callbacks.onPlayableMedia?.invoke(url, headerLines, lastUrl, url.contains(".m3u8", true))
         } else {
             // SPEC-241: 腾讯 P2P — 优先用已抓 .ts 写本地 m3u8；否则反推远程列表。
             val local = TencentHlsLocalPlaylist.ingest(url)
             if (local != null) {
-                onPlayableMedia?.invoke(local, headerLines, lastUrl, true)
+                callbacks.onPlayableMedia?.invoke(local, headerLines, lastUrl, true)
             } else {
                 val inferred = BrowserVideoOfferBus.inferTencentPlaylistFromSegment(url)
                 if (inferred != null) {
-                    Log.i("Diag146", "infer-m3u8 from-ts=$url -> $inferred")
-                    onPlayableMedia?.invoke(inferred, headerLines, lastUrl, true)
+                    Log.i("Diag146", "infer-m3u8")
+                    callbacks.onPlayableMedia?.invoke(inferred, headerLines, lastUrl, true)
                 } else if (
                     BrowserVideoOfferBus.looksPlayable(url) &&
                     diagMediaishLogged.add(url)
                 ) {
-                    Log.i("Diag146", "media-ish rejected url=$url")
+                    Log.i("Diag146", "media-ish rejected")
                 }
             }
         }
@@ -151,32 +90,32 @@ class BrowserAwContentsClient(
     override fun shouldOverrideUrlLoading(request: AwWebResourceRequest): Boolean {
         val url = request.url ?: return false
         // SPEC-134: pick mode must not navigate away (e.g. clm.la link clicks).
-        if (isPickModeActive()) {
-            Log.i(TAG, "pick-block-nav $url")
+        if (callbacks.isPickModeActive()) {
+            Log.i(TAG, "pick-block-nav")
             return true
         }
         if (url.contains(MIDPAGE_MARKER)) {
             val n = navOverrideHits.incrementAndGet()
-            Log.i(TAG, "nav-override #$n $url")
-            onStatus("跳转干预 #$n")
+            Log.i(TAG, "nav-override #$n")
+            callbacks.onStatus("跳转干预 #$n")
             val target = extractSkipTarget(url) ?: "https://example.com/"
-            onNavigationOverride?.invoke(target)
+            callbacks.onNavigationOverride?.invoke(target)
             return true
         }
         if (BrowserUrlPolicy.isExternalAppLaunch(url)) {
-            if (isExternalBlockEnabled()) {
-                Log.i(TAG, "external-block $url")
-                onExternalBlocked?.invoke(url)
-                onStatus("已阻止打开其它应用")
+            if (callbacks.isExternalBlockEnabled()) {
+                Log.i(TAG, "external-block")
+                callbacks.onExternalBlocked?.invoke(url)
+                callbacks.onStatus("已阻止打开其它应用")
                 return true
             }
             // SPEC-156/268: 宿主决定 chooser / 静默 fallback；无手势不弹选择器。
             val gesture = request.hasUserGesture()
-            Log.i(TAG, if (gesture) "external-open (gesture) $url" else "external-fallback-only $url")
-            onExternalAppOpen?.invoke(url, gesture)
+            Log.i(TAG, if (gesture) "external-open (gesture)" else "external-fallback-only")
+            callbacks.onExternalAppOpen?.invoke(url, gesture)
             return true
         }
-        if (onOverrideUrl?.invoke(url) == true) return true
+        if (callbacks.onOverrideUrl?.invoke(url) == true) return true
         return false
     }
 
@@ -185,18 +124,18 @@ class BrowserAwContentsClient(
         lastUrl = url
         failedPage.value = null
         lastError = null
-        onStatus("加载中: $url")
+        callbacks.onStatus("加载中: $url")
         contextMenu.onPageStarted()
-        onMainFrameLoadStarted?.invoke()
-        if (url.isNotBlank()) onUrlChanged?.invoke(url)
+        callbacks.onMainFrameLoadStarted?.invoke()
+        if (url.isNotBlank()) callbacks.onUrlChanged?.invoke(url)
     }
 
     override fun onPageFinished(url: String) {
         lastUrl = url
         pageFinishedCount.incrementAndGet()
-        onStatus("加载完成: $url")
-        if (url.isNotBlank()) onUrlChanged?.invoke(url)
-        onPageFinishedExtra?.invoke(url, lastTitle)
+        callbacks.onStatus("加载完成: $url")
+        if (url.isNotBlank()) callbacks.onUrlChanged?.invoke(url)
+        callbacks.onPageFinishedExtra?.invoke(url, lastTitle)
         historyNavigationThisLoad = false
     }
 
@@ -204,7 +143,7 @@ class BrowserAwContentsClient(
         lastTitle = title
         val url = lastUrl
         if (url.isNotBlank()) {
-            onTitleChanged?.invoke(url, title)
+            callbacks.onTitleChanged?.invoke(url, title)
         }
     }
 
@@ -214,10 +153,10 @@ class BrowserAwContentsClient(
             if (error.netError == -3) return // ERR_ABORTED (stop, replacement navigation, download)
             if (BrowserPageHealth.matchesPage(url, lastUrl)) failedPage.value = url
             lastError = "${error.description} (net=${error.netError})"
-            val handled = onMainFrameError?.invoke(url, error.netError, error.description) == true
+            val handled = callbacks.onMainFrameError?.invoke(url, error.netError, error.description) == true
             // SPEC-094/095: short tip unless host already recovered (e.g. HTTP fallback).
             if (!handled) {
-                onStatus("错误: $lastError")
+                callbacks.onStatus("错误: $lastError")
             }
         }
     }
@@ -225,7 +164,7 @@ class BrowserAwContentsClient(
     override fun getVisitedHistory(callback: Callback<Array<String>>) {}
     override fun doUpdateVisitedHistory(url: String, isReload: Boolean) {}
     override fun onProgressChanged(progress: Int) {
-        onProgress?.invoke(progress)
+        callbacks.onProgress?.invoke(progress)
     }
     override fun shouldOverrideKeyEvent(event: KeyEvent): Boolean = false
     override fun onLoadResource(url: String) {}
@@ -237,7 +176,7 @@ class BrowserAwContentsClient(
             // SPEC-134: "OFF:selector" deselects; plain selector selects.
             val payload = msg.removePrefix(BLOCK_PICK_PREFIX).trim()
             if (payload.isNotEmpty()) {
-                onConsoleBlockPick?.invoke(payload)
+                callbacks.onConsoleBlockPick?.invoke(payload)
                 return true
             }
         }
@@ -253,25 +192,25 @@ class BrowserAwContentsClient(
                 msg.removePrefix(BrowserScrollBridge.STATE_PREFIX),
             )
             if (metrics != null) {
-                BrowserScrollMemory.remember(metrics.url, metrics.y)
-                onScrollMetrics?.invoke(metrics)
+                if (!callbacks.incognito) BrowserScrollMemory.remember(metrics.url, metrics.y)
+                callbacks.onScrollMetrics?.invoke(metrics)
             }
             return true
         }
         if (msg.startsWith(VIDEO_SRC_PREFIX)) {
             val src = msg.removePrefix(VIDEO_SRC_PREFIX).trim()
             if (src.startsWith("http://") || src.startsWith("https://")) {
-                onPlayableMedia?.invoke(src, "", lastUrl, src.contains(".m3u8", true))
+                callbacks.onPlayableMedia?.invoke(src, "", lastUrl, src.contains(".m3u8", true))
             }
             return true
         }
         if (msg.startsWith(VIDEO_SRC_BLOB_PREFIX)) {
             // SPEC-235 诊断：页面视频走 MSE（blob: 源）时留痕，解释「检测不到视频」。
-            Log.i("Diag146", "videoSrcBlob src=${msg.removePrefix(VIDEO_SRC_BLOB_PREFIX).trim()} doc=$lastUrl")
+            Log.i("Diag146", "videoSrcBlob")
             return true
         }
         if (msg.startsWith(SCROLL_PREFIX)) {
-            onScrollDirection?.invoke(msg.removePrefix(SCROLL_PREFIX).trim())
+            callbacks.onScrollDirection?.invoke(msg.removePrefix(SCROLL_PREFIX).trim())
             return true
         }
         // SPEC-299: 站点脚本的报错是「网页加载不出来/黑屏」的关键线索，此前完全没有落日志。
@@ -317,8 +256,8 @@ class BrowserAwContentsClient(
         mimeType: String,
         contentLength: Long,
     ) {
-        onDownloadRequested?.invoke(url, userAgent, contentDisposition, mimeType, contentLength)
-            ?: onStatus("开始下载…")
+        callbacks.onDownloadRequested?.invoke(url, userAgent, contentDisposition, mimeType, contentLength)
+            ?: callbacks.onStatus("开始下载…")
     }
 
     override fun showFileChooser(
@@ -351,7 +290,7 @@ class BrowserAwContentsClient(
     }
     override fun onShowCustomView(view: View, callback: CustomViewCallback) {
         // SPEC-131: host must attach [view] and later invoke callback / onHideCustomView.
-        customViewShowHandler?.invoke(
+        callbacks.customViewShowHandler?.invoke(
             view,
             BrowserCustomViewCallback { callback.onCustomViewHidden() },
         ) ?: run {
@@ -361,7 +300,7 @@ class BrowserAwContentsClient(
     }
 
     override fun onHideCustomView() {
-        customViewHideHandler?.invoke()
+        callbacks.customViewHideHandler?.invoke()
     }
 
     /**
@@ -405,9 +344,9 @@ class BrowserAwContentsClient(
         targetUrl: String,
         isGoogleAuth3PCookiesRequired: Boolean,
     ): Boolean {
-        if (isPopupBlockEnabled()) {
-            onPopupBlocked?.invoke()
-            onStatus("已阻止弹出窗口")
+        if (callbacks.isPopupBlockEnabled()) {
+            callbacks.onPopupBlocked?.invoke()
+            callbacks.onStatus("已阻止弹出窗口")
             return false
         }
         return false
@@ -434,12 +373,12 @@ class BrowserAwContentsClient(
     ) {
         // SPEC-132: page media started — offer to native player when URL looks playable.
         // SPEC-145 R9 diag: 页面媒体起播即记录，用于排查「网页自带播放器失效」。
-        Log.i(TAG, "Diag146 mediaPlay url=$mediaUrl doc=$documentUrl audioOnly=$isAudioOnly dur=$durationSec")
+        Log.i(TAG, "Diag146 mediaPlay audioOnly=$isAudioOnly dur=$durationSec")
         if (!isAudioOnly && mediaUrl.isNotBlank()) {
-            onPlayableMedia?.invoke(mediaUrl, "", documentUrl, mediaUrl.contains(".m3u8", true))
+            callbacks.onPlayableMedia?.invoke(mediaUrl, "", documentUrl, mediaUrl.contains(".m3u8", true))
         }
         // SPEC-188: notify host for system media notification (video + page audio).
-        onPageMediaState?.invoke(true, mediaUrl, documentUrl, durationSec, isAudioOnly)
+        callbacks.onPageMediaState?.invoke(true, mediaUrl, documentUrl, durationSec, isAudioOnly)
     }
 
     override fun onMediaPause(
@@ -449,11 +388,11 @@ class BrowserAwContentsClient(
         durationSec: Double,
         isAudioOnly: Boolean,
     ) {
-        onPageMediaState?.invoke(false, mediaUrl, documentUrl, durationSec, isAudioOnly)
+        callbacks.onPageMediaState?.invoke(false, mediaUrl, documentUrl, durationSec, isAudioOnly)
     }
 
     override fun onMediaDestroy(playerId: BromiumClient.MediaPlayerId, mediaUrl: String, documentUrl: String) {
-        onPageMediaState?.invoke(null, mediaUrl, documentUrl, 0.0, false)
+        callbacks.onPageMediaState?.invoke(null, mediaUrl, documentUrl, 0.0, false)
     }
 
     override fun onMediaError(
@@ -467,7 +406,7 @@ class BrowserAwContentsClient(
         // SPEC-145 R9 diag: 页面媒体错误全量记录，装机复测定位「网页自带播放器失效」。
         Log.i(
             TAG,
-            "Diag146 mediaError pipeline=$pipelineStatus url=$mediaUrl doc=$documentUrl " +
+            "Diag146 mediaError pipeline=$pipelineStatus " +
                 "t=$currentTimeSec/$durationSec player=$playerId",
         )
     }
@@ -482,11 +421,11 @@ class BrowserAwContentsClient(
     // SPEC-145 R9 diag: HTML5 全屏事件记录；宿主当前不接管全屏（内核 AwContents 自带
     // custom view 全屏走 onShowCustomView 路径），先留观察点，装机复测再决定是否接线。
     override fun onVideoEnterFullscreen(playerId: BromiumClient.MediaPlayerId, url: String, mediaControlsIsHidden: Boolean) {
-        Log.i(TAG, "Diag146 videoEnterFullscreen url=$url controlsHidden=$mediaControlsIsHidden")
+        Log.i(TAG, "Diag146 videoEnterFullscreen controlsHidden=$mediaControlsIsHidden")
     }
 
     override fun onVideoExitFullscreen(playerId: BromiumClient.MediaPlayerId, url: String) {
-        Log.i(TAG, "Diag146 videoExitFullscreen url=$url")
+        Log.i(TAG, "Diag146 videoExitFullscreen")
     }
 
     override fun onEnterFullscreen() {
@@ -515,11 +454,11 @@ class BrowserAwContentsClient(
     override fun shouldPlayBackgroundVideo(): Boolean = false
     override fun onHlsDetected(url: String, requestHeaders: String) {
         // SPEC-132
-        onPlayableMedia?.invoke(url, requestHeaders.orEmpty(), lastUrl, true)
+        callbacks.onPlayableMedia?.invoke(url, requestHeaders.orEmpty(), lastUrl, true)
     }
     override fun getUserAgent(): String =
         // SPEC-018: form-factor default + toolbox override (no Xunye token).
-        userAgentProvider()
+        callbacks.userAgentProvider()
 
     companion object {
         private const val TAG = "XunyeBrowser"

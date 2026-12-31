@@ -92,9 +92,9 @@ class BrowseStoreImportSinkTest {
     @Test
     fun `capacityLeft 按剩余容量回报`() {
         val sink: ImportSink = store.importSink()
-        // BrowseStore.MAX_BOOKMARKS 为 private（SPEC-236 定为 1000），此处以字面量锚定防回归。
-        assertEquals(1000, sink.capacityLeft())
+        assertEquals(Int.MAX_VALUE, BrowseStoreBackup.MAX_BOOKMARKS)
+        assertEquals(BrowseStoreBackup.MAX_BOOKMARKS, sink.capacityLeft())
         sink.addBookmark("https://example.com/", "t", "")
-        assertEquals(999, sink.capacityLeft())
+        assertEquals(BrowseStoreBackup.MAX_BOOKMARKS - 1, sink.capacityLeft())
     }
 }

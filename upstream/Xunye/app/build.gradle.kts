@@ -1,5 +1,13 @@
 import java.io.File
-import java.io.FileInputStream
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import javax.inject.Inject
+import org.gradle.api.flow.BuildWorkResult
+import org.gradle.api.flow.FlowAction
+import org.gradle.api.flow.FlowParameters
+import org.gradle.api.flow.FlowProviders
+import org.gradle.api.flow.FlowScope
 import java.util.Properties
 
 plugins {
@@ -19,7 +27,7 @@ val appName = "xunye"
 // SPEC-108/122 debug: MAJOR.MINOR.PATCH-beta (odometer 0–9).
 // SPEC-244 release: separate file, MAJOR.MINOR.PATCH (no -beta); aloha+systemWv share one bump.
 fun Properties.loadVersionFile(file: File) {
-    if (file.exists()) load(FileInputStream(file))
+    file.inputStream().use { load(it) }
 }
 
 fun odometerBump(major: Int, minor: Int, patch: Int): Triple<Int, Int, Int> {
@@ -37,10 +45,11 @@ fun odometerBump(major: Int, minor: Int, patch: Int): Triple<Int, Int, Int> {
     return Triple(nextMajor, nextMinor, nextPatch)
 }
 
-fun taskLeafNames(): List<String> =
-    gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
-
-val assembleLeaves = taskLeafNames().filter { it.startsWith("assemble") && it != "assemble" }
+// Only explicit requests for this app count. Test APKs and similarly named module tasks do not.
+val assembleLeaves = gradle.startParameter.taskNames.mapNotNull { request ->
+    val name = request.removePrefix(":").removePrefix("app:")
+    name.takeIf { it.matches(Regex("assemble(Aloha|SystemWv)?(Debug|Release|NoR8)")) }
+}
 val wantsReleaseAssemble = assembleLeaves.any {
     it.contains("Release", ignoreCase = true) || it.contains("NoR8", ignoreCase = true)
 }
@@ -70,42 +79,7 @@ val projectVersionName = if (useReleaseVersion) {
     "$versionMajor.$versionMinor.$versionPatch-beta"
 }
 
-if (assembleLeaves.isNotEmpty()) {
-    val nextCode = versionCodeValue + 1
-    // SPEC-311: release 按 0.1 递进（1.1 → 1.2 → … → 1.9 → 2.0）；debug 保持里程表规则。
-    val bump = if (useReleaseVersion) {
-        val bumpedMinor = versionMinor + 1
-        if (bumpedMinor > 9) {
-            Triple(versionMajor + 1, 0, 0)
-        } else {
-            Triple(versionMajor, bumpedMinor, 0)
-        }
-    } else {
-        odometerBump(versionMajor, versionMinor, versionPatch)
-    }
-    val (nextMajor, nextMinor, nextPatch) = bump
-    versionProps.setProperty("VERSION_MAJOR", nextMajor.toString())
-    versionProps.setProperty("VERSION_MINOR", nextMinor.toString())
-    versionProps.setProperty("VERSION_PATCH", nextPatch.toString())
-    versionProps.setProperty("VERSION_CODE", nextCode.toString())
-    versionProps.remove("VERSION_TENTHS")
-    val storeComment = if (useReleaseVersion) {
-        "SPEC-311 bumped after release assemble (minor +0.1; no -beta)"
-    } else {
-        "Bumped after assemble (odometer 0-9 per digit)"
-    }
-    versionPropsFile.outputStream().use { versionProps.store(it, storeComment) }
-    val nextLabel = if (useReleaseVersion) {
-        "$nextMajor.$nextMinor"
-    } else {
-        "$nextMajor.$nextMinor.$nextPatch-beta"
-    }
-    logger.lifecycle(
-        "Xunye this assemble -> $projectVersionName (code $versionCodeValue); " +
-            "next -> $nextLabel (code $nextCode)" +
-            if (useReleaseVersion) " [release]" else " [debug]",
-    )
-}
+val appVersionName = providers.environmentVariable("APP_VERSION_NAME").orElse(projectVersionName).get()
 val enableAbiSplits = providers.gradleProperty("enableAbiSplits")
     .map(String::toBoolean)
     .getOrElse(false)
@@ -135,7 +109,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = versionCodeValue
-        versionName = System.getenv("APP_VERSION_NAME") ?: projectVersionName
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -362,8 +336,6 @@ dependencies {
     // SPEC-251: Mozilla Bergamot via Foxlet (arm64 AAR; models downloaded on demand).
     implementation(files("libs/foxlet-v0.5.0.aar"))
     implementation("com.google.guava:guava:33.3.1-android")
-    // Cimoc A adapters (SPEC-016)
-    implementation("com.alibaba:fastjson:1.2.83")
     // SPEC-123: bypass Android 14 hidden-API blocklist (setHiddenApiExemptions) to enable DrawFn hardware path
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     implementation(libs.protobuf.javalite)
@@ -441,50 +413,100 @@ dependencies {
     implementation(libs.timber)
 }
 
-// SPEC-108/244: copy APK to 巡页{version}.apk；systemWv → 巡页{version}-systemwv.apk.
-// Only touch the build-type folder matching this assemble (release vs debug).
-val xunyeApkVersionLabel = projectVersionName
-val xunyeRenameReleaseOnly = useReleaseVersion
-val renameXunyeApks = tasks.register("renameXunyeApks") {
-    val versionLabel = xunyeApkVersionLabel
-    val releaseOnly = xunyeRenameReleaseOnly
-    val apkRoot = layout.buildDirectory.dir("outputs/apk")
-    doLast {
-        val root = apkRoot.get().asFile
-        if (!root.exists()) return@doLast
-        val buildTypeSeg = if (releaseOnly) "/release/" else "/debug/"
-        val candidates = root.walkTopDown()
-            .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
-            .filter { !it.name.startsWith("巡页") }
-            .filter {
-                it.path.replace('\\', '/').lowercase().contains(buildTypeSeg)
+// A finalizer also runs after failure. Gradle's build result is available only after all tasks.
+abstract class XunyeBuildEvents @Inject constructor(val scope: FlowScope, val providers: FlowProviders)
+
+abstract class FinishXunyeBuild : FlowAction<FinishXunyeBuild.Parameters> {
+    interface Parameters : FlowParameters {
+        @get:Input val result: Property<BuildWorkResult>
+        @get:Input val apkRoot: Property<String>
+        @get:Input val outputs: MapProperty<String, String>
+        @get:Input val versionFile: Property<String>
+        @get:Input val expected: MapProperty<String, String>
+        @get:Input val next: MapProperty<String, String>
+    }
+
+    override fun execute(parameters: Parameters) {
+        if (parameters.result.get().failure.isPresent) return
+        val versions = File(parameters.versionFile.get())
+        val props = Properties().apply { versions.inputStream().use { load(it) } }
+        check(parameters.expected.get().all { (key, value) -> props.getProperty(key) == value }) {
+            "Version changed during build: $versions"
+        }
+        val copies = parameters.outputs.get().map { (folder, label) ->
+            val dir = File(parameters.apkRoot.get(), folder)
+            val variant = folder.substringBefore('/') + folder.substringAfter('/').replaceFirstChar { it.uppercase() }
+            val metadata = JsonSlurper().parse(File(dir, "output-metadata.json")) as Map<*, *>
+            require(metadata["variantName"] == variant) { "Unexpected APK variant in $dir" }
+            val entry = (metadata["elements"] as List<*>).single() as Map<*, *>
+            require(entry["versionName"] == label && entry["versionCode"].toString() == props["VERSION_CODE"]) {
+                "Stale APK metadata in $dir"
             }
-            .toList()
-        candidates.groupBy { it.parentFile }.forEach { (dir, list) ->
-            val apk = list.firstOrNull { !it.name.contains("unsigned", ignoreCase = true) }
-                ?: list.firstOrNull()
-                ?: return@forEach
-            val pathLower = apk.path.replace('\\', '/').lowercase()
-            val isSystemWv = pathLower.contains("/systemwv/")
-            val fileLabel = if (isSystemWv && !versionLabel.endsWith("-systemwv")) {
-                "$versionLabel-systemwv"
-            } else {
-                versionLabel
+            val apk = File(dir, entry["outputFile"] as String)
+            require(apk.parentFile == dir && apk.isFile && apk.extension == "apk" && apk.length() > 0)
+            require(label.matches(Regex("[A-Za-z0-9._+-]+"))) { "Invalid APK version label" }
+            val suffix = if (apk.nameWithoutExtension.endsWith("-unsigned", true)) "-unsigned" else ""
+            val dest = File(dir, "巡页$label$suffix.apk")
+            check(!dest.exists() || Files.mismatch(apk.toPath(), dest.toPath()) == -1L) {
+                "Refusing to overwrite $dest"
             }
-            val dest = File(dir, "巡页${fileLabel}.apk")
-            apk.copyTo(dest, overwrite = true)
-            println("SPEC-108/244 APK -> ${dest.absolutePath}")
+            apk to dest
+        }
+        copies.forEach { (apk, dest) ->
+            if (!dest.exists()) {
+                val pending = Files.createTempFile(dest.parentFile.toPath(), "xunye-", ".part")
+                try {
+                    Files.copy(apk.toPath(), pending, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(pending, dest.toPath())
+                } finally {
+                    Files.deleteIfExists(pending)
+                }
+            }
+            println("Xunye APK -> $dest")
+        }
+        props.putAll(parameters.next.get())
+        props.remove("VERSION_TENTHS")
+        val pending = Files.createTempFile(versions.parentFile.toPath(), "version-", ".tmp")
+        try {
+            Files.newOutputStream(pending).use { props.store(it, "Bumped after successful Xunye assemble") }
+            Files.move(pending, versions.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(pending)
         }
     }
 }
-listOf(
-    "assembleAlohaDebug",
-    "assembleAlohaRelease",
-    "assembleAlohaNoR8",
-    "assembleSystemWvDebug",
-    "assembleSystemWvRelease",
-).forEach { assembleName ->
-    tasks.matching { it.name == assembleName }.configureEach {
-        finalizedBy(renameXunyeApks)
+
+if (assembleLeaves.isNotEmpty() && !gradle.startParameter.isDryRun &&
+    gradle.startParameter.excludedTaskNames.isEmpty()
+) {
+    val targets = buildMap<String, String> {
+        for (flavor in listOf("aloha", "systemWv")) {
+            for (type in listOf("debug", "release", "noR8")) {
+                val buildType = type.replaceFirstChar { it.uppercase() }
+                val task = "assemble" + flavor.replaceFirstChar { it.uppercase() } + buildType
+                if (task in assembleLeaves || "assemble$buildType" in assembleLeaves) {
+                    val flavorSuffix = if (flavor == "systemWv") "-systemwv" else ""
+                    val typeSuffix = if (type == "noR8") "-noR8" else ""
+                    put("$flavor/$type", "$appVersionName$flavorSuffix$typeSuffix")
+                }
+            }
+        }
+    }
+    val (major, minor, patch) = if (useReleaseVersion) {
+        // SPEC-311: release advances by 0.1 and both flavors share one bump.
+        if (versionMinor == 9) Triple(versionMajor + 1, 0, 0) else Triple(versionMajor, versionMinor + 1, 0)
+    } else odometerBump(versionMajor, versionMinor, versionPatch)
+    val events = objects.newInstance(XunyeBuildEvents::class.java)
+    val outputRoot = layout.buildDirectory.dir("outputs/apk").get().asFile.absolutePath
+    events.scope.always(FinishXunyeBuild::class.java) {
+        parameters.result.set(events.providers.buildWorkResult)
+        parameters.apkRoot.set(outputRoot)
+        parameters.outputs.set(targets)
+        parameters.versionFile.set(versionPropsFile.absolutePath)
+        parameters.expected.set(versionProps.stringPropertyNames().associateWith { versionProps.getProperty(it) })
+        parameters.next.set(mapOf(
+            "VERSION_MAJOR" to major.toString(), "VERSION_MINOR" to minor.toString(),
+            "VERSION_PATCH" to patch.toString(), "VERSION_CODE" to (versionCodeValue + 1).toString(),
+        ))
     }
 }

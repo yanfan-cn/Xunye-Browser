@@ -91,7 +91,6 @@ import io.legado.app.browser.engine.BrowserVideoOfferBus
 import io.legado.app.ui.main.MainIntent
 import io.legado.app.ui.main.MainRouteConst
 import io.legado.app.ui.theme.LegadoTheme
-import io.legado.app.ui.widget.components.icon.MaterialSymbol
 import io.legado.app.ui.widget.components.icon.SymbolIcon
 import io.legado.app.ui.widget.components.icon.Symbols
 import io.legado.app.ui.widget.components.progressIndicator.AppCircularProgressIndicator
@@ -178,16 +177,6 @@ fun BrowserVideoPlayerScreen(
             activity.window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f,
         )
     }
-    // SPEC-145 R1: 字体缺 replay_20/forward_20 ligature（Material Symbols 官方命名无此
-    // 二者）；SPEC-147 R6 验证 forward_media/replay 字形存在，换用之；行为保持 ±20 秒。
-    val rewindSymbol = remember { MaterialSymbol("replay", autoMirror = false) }
-    val forwardSymbol = remember { MaterialSymbol("forward_media", autoMirror = false) }
-    val playlistSymbol = remember { MaterialSymbol("playlist_play", autoMirror = false) }
-    val photoSymbol = remember { MaterialSymbol("photo_camera", autoMirror = false) }
-    val speedSymbol = remember { MaterialSymbol("speed", autoMirror = false) }
-    val rotateSymbol = remember { MaterialSymbol("screen_rotation", autoMirror = false) }
-    val pipSymbol = remember { MaterialSymbol("picture_in_picture_alt", autoMirror = false) }
-    val moreSymbol = remember { MaterialSymbol("more_vert", autoMirror = false) }
     // SPEC-166: recreate the player after the surface callback is dropped.
     var playerEpoch by remember { mutableIntStateOf(0) }
     /** SPEC-224: 当前 UA 失败后改桌面 UA 重建播放器（每条 offer 只重试一次）。 */
@@ -909,7 +898,7 @@ fun BrowserVideoPlayerScreen(
                     Box {
                         IconButton(onClick = { playlistMenu = true }) {
                             SymbolIcon(
-                                playlistSymbol,
+                                Symbols.PlaylistPlay,
                                 stringResource(R.string.x_browser_d_playlist),
                                 tint = Color.White,
                                 modifier = Modifier.size(24.dp),
@@ -984,7 +973,7 @@ fun BrowserVideoPlayerScreen(
                 Box {
                     IconButton(onClick = { moreMenu = true }) {
                         SymbolIcon(
-                            moreSymbol,
+                            Symbols.MoreVert,
                             stringResource(R.string.more),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp),
@@ -1252,7 +1241,7 @@ fun BrowserVideoPlayerScreen(
                         .background(Color.Black.copy(alpha = 0.5f), CircleShape),
                 ) {
                     SymbolIcon(
-                        photoSymbol,
+                        Symbols.PhotoCamera,
                         stringResource(R.string.x_browser_d_screenshot),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),
@@ -1265,7 +1254,7 @@ fun BrowserVideoPlayerScreen(
                         .background(Color.Black.copy(alpha = 0.5f), CircleShape),
                 ) {
                     SymbolIcon(
-                        rotateSymbol,
+                        Symbols.ScreenRotation,
                         stringResource(R.string.x_browser_d_rotate),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),
@@ -1340,7 +1329,7 @@ fun BrowserVideoPlayerScreen(
                     Box {
                         IconButton(onClick = { speedMenu = true }) {
                             SymbolIcon(
-                                speedSymbol,
+                                Symbols.Speed,
                                 stringResource(R.string.x_browser_d_speed),
                                 tint = Color.White,
                                 modifier = Modifier.size(26.dp),
@@ -1361,7 +1350,7 @@ fun BrowserVideoPlayerScreen(
                     }
                     IconButton(onClick = { seekBy(-20_000L) }) {
                         SymbolIcon(
-                            rewindSymbol,
+                            Symbols.Replay,
                             stringResource(R.string.x_browser_d_rewind_20s),
                             tint = Color.White,
                             modifier = Modifier.size(28.dp),
@@ -1400,7 +1389,7 @@ fun BrowserVideoPlayerScreen(
                     }
                     IconButton(onClick = { seekBy(20_000L) }) {
                         SymbolIcon(
-                            forwardSymbol,
+                            Symbols.ForwardMedia,
                             stringResource(R.string.x_browser_d_forward_20s),
                             tint = Color.White,
                             modifier = Modifier.size(28.dp),
@@ -1409,7 +1398,7 @@ fun BrowserVideoPlayerScreen(
                     // SPEC-145 R4: 右下角截图键 → 画中画键（截图移至右侧侧栏）。
                     IconButton(onClick = { activity.enterPipMode() }) {
                         SymbolIcon(
-                            pipSymbol,
+                            Symbols.PictureInPictureAlt,
                             stringResource(R.string.x_browser_d_pip),
                             tint = Color.White,
                             modifier = Modifier.size(26.dp),

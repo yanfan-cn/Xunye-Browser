@@ -7,25 +7,12 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.InputDevice
-import io.legado.app.browser.engine.BrowserFormFactor
-import io.legado.app.browser.engine.BrowserChromePrefs
-import io.legado.app.browser.engine.BrowserSessionHolder
-import io.legado.app.browser.engine.BrowserUa
-import io.legado.app.browser.engine.BrowserKernelCompat
-import io.legado.app.browser.engine.BrowserTabManager
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -47,6 +34,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -56,6 +45,13 @@ import androidx.navigation3.ui.NavDisplay
 import io.legado.app.BuildConfig
 import io.legado.app.R
 import io.legado.app.base.BaseComposeActivity
+import io.legado.app.ui.browser.NtpStatusBarHost
+import io.legado.app.browser.engine.BrowserChromePrefs
+import io.legado.app.browser.engine.BrowserFormFactor
+import io.legado.app.browser.engine.BrowserKernelCompat
+import io.legado.app.browser.engine.BrowserSessionHolder
+import io.legado.app.browser.engine.BrowserTabManager
+import io.legado.app.browser.engine.BrowserUa
 import io.legado.app.constant.AppConst.appInfo
 import io.legado.app.core.ui.player.playerUnderlaySemantics
 import io.legado.app.data.repository.ReadAloudSettingsRepository
@@ -98,6 +94,8 @@ import io.legado.app.utils.LogUtils
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.toastOnUi
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -111,13 +109,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 /**
  * 主界面
  */
-open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
+open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack, NtpStatusBarHost,
     io.legado.app.ui.book.manga.MangaReaderKeyHost {
 
     private data class RouteEvent(
@@ -523,6 +519,10 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
             }
         }
         val backStack = rememberNavBackStack(*startRoutes)
+        val glass = NavMotion.liquidGlassActive()
+        val slideOverlays = remember(backStack) {
+            SlideOverlaySceneStrategy { key -> slideOverlayStillInStack(key, backStack) }
+        }
         SideEffect { navRouteTracker.onBackStackChanged(backStack) }
         // SPEC-224: 废除导航转场玻璃抑制（GlassMotionGate）。
 
@@ -741,6 +741,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
                             .playerUnderlaySemantics(playerVisible || morphPresent)
                     ) {
                         NavDisplay(
+                            modifier = NavMotion.backdrop(glass),
                             backStack = backStack,
                             entryDecorators = listOf(
                                 rememberSaveableStateHolderNavEntryDecorator(),
@@ -748,45 +749,20 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
                             ),
                             sceneStrategies = listOf(
                                 ModalOverlaySceneStrategy(),
-                                // SPEC-139: history/bookmarks/tabs/clear-data
-                                // self-slide over a composed Home underlay.
-                                SlideOverlaySceneStrategy { contentKey ->
-                                    slideOverlayStillInStack(contentKey, backStack)
-                                },
+                                slideOverlays,
                                 SinglePaneSceneStrategy(),
                             ),
-                            // SPEC-101: Keep underneath on push; pop = top slides right only.
                             transitionSpec = {
-                                slideInHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = 280,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                    initialOffsetX = { fullWidth -> fullWidth },
-                                ) togetherWith ExitTransition.KeepUntilTransitionsFinished
+                                NavMotion.push(this, glass || initialState.keepsParentStill())
                             },
-                            popTransitionSpec = {
-                                EnterTransition.None togetherWith slideOutHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = 280,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                    targetOffsetX = { fullWidth -> fullWidth },
-                                )
-                            },
+                            popTransitionSpec = { NavMotion.pop(glass || targetState.keepsParentStill()) },
                             predictivePopTransitionSpec = { _ ->
-                                EnterTransition.None togetherWith slideOutHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = 280,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                    targetOffsetX = { fullWidth -> fullWidth },
-                                )
+                                NavMotion.pop(glass || targetState.keepsParentStill())
                             },
                             onBack = { MainNavigator.navigateBack(this@MainActivity, backStack) },
                             entryProvider = mainEntryProvider(
                                 backStack = backStack,
-                                configuration = configuration,
+                                homeMotion = slideOverlays.homeMotion,
                                 showMangaUi = mangaSettings.showMangaUi,
                                 useRail = useRail,
                                 sharedTransitionScope = this@SharedTransitionLayout,
@@ -1053,12 +1029,33 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack,
         return super.onKeyUp(keyCode, event)
     }
 
+    // The NTP is hosted by this Compose window, not BaseActivity's global window.
+    private var homeDarkIcons: Boolean? = null
+
+    override fun applyHomeStatusBar(darkIcons: Boolean) {
+        if (homeDarkIcons == darkIcons) return
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (homeDarkIcons == null) controller.show(WindowInsetsCompat.Type.statusBars())
+        homeDarkIcons = darkIcons
+        controller.isAppearanceLightStatusBars = darkIcons
+    }
+
+    override fun releaseHomeStatusBar(themeDarkIcons: Boolean) {
+        homeDarkIcons = null
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = themeDarkIcons
+    }
+
     override fun setupSystemBar() {
         val host = activeReadBookInputHandler as? ReadBookRouteHost
         if (host != null) {
             host.upSystemUiVisibility()
         } else {
             super.setupSystemBar()
+            // A configuration refresh resets the window to the app theme even when
+            // the top of the wallpaper has not changed.
+            homeDarkIcons?.let {
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = it
+            }
         }
     }
 

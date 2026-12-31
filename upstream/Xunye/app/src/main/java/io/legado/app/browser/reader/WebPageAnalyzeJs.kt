@@ -1,57 +1,43 @@
 package io.legado.app.browser.reader
 
-/**
- * Detect page kind + extract manga image URLs from the current DOM (SPEC-011/014).
- * Returns JSON:
- * {"kind":"novel"|"manga"|"unknown","title":"...","images":[{"url":"...","w":1,"h":1}],"textLen":123,"imgCount":4}
- * Legacy string[] in images is still accepted by [WebMangaBookFactory.parseAnalyzeResult].
- */
+/** Prefer an actual page strip to text in menus, recommendations and comments. */
 object WebPageAnalyzeJs {
-    val SCRIPT: String =
-        "(function(){" +
-            "function abs(u){" +
-            "try{return new URL(u,document.baseURI).href;}catch(e){return u;}" +
-            "}" +
-            "function textOf(el){if(!el)return '';return (el.innerText||el.textContent||'').replace(/\\s+/g,' ').trim();}" +
-            "function badUrl(u){" +
-            "var s=(u||'').toLowerCase();" +
-            "if(!s||s.indexOf('data:')===0)return true;" +
-            "var hints=['favicon','/icon','icon_','_icon','sprite','emoji','avatar','badge','logo.','/logo','loading.gif','spinner','pixel.gif','1x1','blank.gif','spacer'];" +
-            "for(var i=0;i<hints.length;i++){if(s.indexOf(hints[i])>=0)return true;}" +
-            "return false;" +
-            "}" +
-            "var title=(document.title||'').trim();" +
-            "var h1=document.querySelector('h1');if(h1){var t=textOf(h1);if(t)title=t;}" +
-            "var imgs=[];" +
-            "var seen={};" +
-            "var nodes=document.querySelectorAll('img');" +
-            "for(var i=0;i<nodes.length;i++){" +
-            "var el=nodes[i];" +
-            "var src=el.currentSrc||el.src||el.getAttribute('data-src')||el.getAttribute('data-original')||el.getAttribute('data-lazy-src')||'';" +
-            "if(badUrl(src))continue;" +
-            "var w=el.naturalWidth||el.width||0;" +
-            "var h=el.naturalHeight||el.height||0;" +
-            "if(w>0&&h>0){" +
-            "var shortSide=Math.min(w,h);" +
-            "if(shortSide<240)continue;" +
-            "if(w*h<240*240)continue;" +
-            "var aspect=Math.max(w,h)/shortSide;" +
-            "if(aspect>=3.5&&shortSide<480)continue;" +
-            "}else{continue;}" +
-            "var a=abs(src);" +
-            "if(seen[a])continue;" +
-            "seen[a]=1;" +
-            "imgs.push({url:a,w:w,h:h});" +
-            "}" +
-            "var bodyText=textOf(document.querySelector('article')||document.querySelector('main')||document.body);" +
-            "var textLen=bodyText.length;" +
-            "var imgCount=imgs.length;" +
-            // SPEC-046: prefer mixed novel reader whenever there is real body text;
-            // manga only for image-dominant / almost-no-text pages.
-            "var kind='unknown';" +
-            "if(textLen>=200)kind='novel';" +
-            "else if(imgCount>=3&&textLen<200)kind='manga';" +
-            "else if(imgCount>=1&&textLen<80)kind='manga';" +
-            "return JSON.stringify({kind:kind,title:title,images:imgs,textLen:textLen,imgCount:imgCount});" +
-            "})();"
+    val SCRIPT = """
+        (function(){
+          const strip = '.readerContainer,.main_img,.comic-page,.comic-reader,.manga-reader,.reading-content,#comicContent,#comicimg,#manga-reading,#readerarea,.chapter-images,.chapter-content-images,.viewer-img,.wt_viewer';
+          const excluded = 'aside,nav,footer,.ad,.ads,.advert,[class*="recommend"],.related,.rank,.comments,.comment,.avatar,.banner';
+          const text = el => ((el && (el.innerText || el.textContent)) || '').replace(/\s+/g,' ').trim();
+          const title = text(document.querySelector('h1')) || document.title || '';
+          const reader = document.querySelector(strip);
+          const main = reader || document.querySelector('#chaptercontent,.chapter-content,.novel-content,article,main') || document.body;
+          const textLen = text(main).length;
+          const images = [], seen = new Set();
+          for (const img of document.querySelectorAll('img')) {
+            if (reader && !img.closest(strip) || img.closest(excluded)) continue;
+            const lazy = ['data-original','data-src','data-lazy-src','data-url','data-echo','data-lazy','data-actualsrc']
+              .map(k=>img.getAttribute(k)).find(s=>s && !/^(?:data:|blob:)/.test(s));
+            const raw = lazy || img.currentSrc || img.getAttribute('src');
+            if (!raw) continue;
+            let u;
+            try { u = new URL(raw,document.baseURI); } catch(e) { continue; }
+            if (!/^https?:$/.test(u.protocol) || u.username || u.password || seen.has(u.href) ||
+                /favicon|\/icons?\/|sprite|emoji|avatar|badge|logo[._/]|loading\.|spinner|pixel\.|1x1|blank\.|spacer|placeholder|banner|\/ads?\//i.test(u.href)) continue;
+            const w = Number(img.getAttribute('width')) || img.naturalWidth || img.width || 0;
+            const h = Number(img.getAttribute('height')) || img.naturalHeight || img.height || 0;
+            const valid = Math.min(w,h)>=240 && (Math.min(w,h)>=480 || Math.max(w,h)/Math.min(w,h)<3.5);
+            if (!valid && !(reader && (lazy || !w || !h))) continue;
+            seen.add(u.href);
+            images.push({url:u.href,w:valid?w:0,h:valid?h:0,strip:!!reader});
+            if (images.length>=400) break;
+          }
+          const toc = document.querySelector('.chaplist-box,.chapter-list,.chapter_list,#chapterList,.catalog,.mulu');
+          let kind = 'unknown';
+          if (reader && (images.length || textLen<200)) kind='manga';
+          else if (!toc || document.querySelector('article,#chaptercontent,.novel-content,.chapter-content')) {
+            if (textLen>=200) kind='novel';
+            else if (images.length>=3 || images.length && textLen<80) kind='manga';
+          }
+          return JSON.stringify({kind,title,images,textLen,imgCount:images.length,current:location.href});
+        })();
+    """.trimIndent()
 }

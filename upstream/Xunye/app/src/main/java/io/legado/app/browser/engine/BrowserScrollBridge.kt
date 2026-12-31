@@ -7,7 +7,7 @@ import java.util.Locale
  * SPEC-279/280: page scroll telemetry + restore helpers shared by both browser flavors.
  *
  * The page posts one console line per animation-frame scroll sample (about 30fps):
- * `BROWSESTH_SCROLLSTATE:{y}|{max}|{velocity}|{urlEncodedHref}|{leaving}`.
+ * `BROWSESTH_SCROLLSTATE:{y}|{max}|{velocity}|{urlEncodedHref}|{leaving}|{blocksPull}`.
  * Using `location.href` from the page (not the client's last URL) keeps the
  * memory keyed to the document that actually scrolled, even while a new load
  * is already committing.
@@ -45,6 +45,7 @@ object BrowserScrollBridge {
             max = max.coerceAtLeast(0),
             velocity = velocity.coerceIn(-100_000, 100_000),
             leaving = parts.getOrNull(4)?.trim() == "1",
+            blocksPull = parts.getOrNull(5)?.trim() == "1",
         )
     }
 
@@ -94,7 +95,7 @@ object BrowserScrollBridge {
               return b.el?b.el.scrollTop:0;
             }catch(e){box=null;return 0;}
           }
-          function report(leaving){
+          function report(leaving,blocksPull){
             var b=currentBox(false);
             var y=Math.round(readY(b));
             var m=Math.round(b.max||0);
@@ -112,7 +113,7 @@ object BrowserScrollBridge {
               lastHref=href;
               lastHrefEncoded=encodeURIComponent(href);
             }
-            console.log('BROWSESTH_SCROLLSTATE:'+y+'|'+m+'|'+v+'|'+lastHrefEncoded+'|'+(leaving?1:0));
+            console.log('BROWSESTH_SCROLLSTATE:'+y+'|'+m+'|'+v+'|'+lastHrefEncoded+'|'+(leaving?1:0)+(blocksPull?'|1':''));
           }
           function scheduleReport(){
             if(rafId)return;
@@ -147,7 +148,27 @@ object BrowserScrollBridge {
             if(stopTimer)clearTimeout(stopTimer);
             stopTimer=setTimeout(function(){report(false);},120);
           }
+          // Observe only. An inner scroller, editor or site with its own overscroll
+          // policy can veto this drag. A page message can never initiate a reload.
+          window.addEventListener('touchstart',function(event){
+            if(event.touches.length!==1)return;
+            if((window.scrollY||0)>0 || readY(currentBox(false))>0){
+              report(false,true);return;
+            }
+            for(var el=event.target;el&&el.nodeType===1;el=el.parentElement){
+              var style=window.getComputedStyle(el);
+              if(el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(el.tagName) ||
+                 style.overscrollBehaviorY==='contain' || style.overscrollBehaviorY==='none' ||
+                 style.touchAction==='none' || style.touchAction==='pan-x' ||
+                 (el.scrollTop>0 && /^(auto|scroll|overlay)$/.test(style.overflowY))){
+                report(false,true);return;
+              }
+            }
+          },{passive:true,capture:true});
           window.addEventListener('scroll',onScroll,{passive:true});
+          document.addEventListener('scroll',function(event){
+            if(box && !box.win && event.target===box.el)onScroll();
+          },{passive:true,capture:true});
           window.addEventListener('pagehide',function(){report(true);},true);
           document.addEventListener('visibilitychange',function(){
             if(document.visibilityState==='hidden')report(true);
@@ -287,6 +308,7 @@ data class BrowserScrollMetrics(
     val max: Int,
     val velocity: Int,
     val leaving: Boolean,
+    val blocksPull: Boolean = false,
 ) {
     val fraction: Float
         get() = if (max <= 0) 0f else (y.toFloat() / max).coerceIn(0f, 1f)

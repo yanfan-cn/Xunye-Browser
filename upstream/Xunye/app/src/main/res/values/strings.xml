@@ -3278,8 +3278,6 @@
     <string name="manga_reader_menu_bottom_bar_floating">Floating bottom menu</string>
     <string name="manga_reader_menu_bottom_bar_blur">Blur bottom bar</string>
     <string name="manga_reader_menu_bottom_bar_blur_summary">Apply frosted blur to the bottom bar background</string>
-    <string name="manga_reader_menu_top_bar_compact">Compact top bar buttons</string>
-    <string name="manga_reader_menu_top_bar_compact_summary">Show only back and more buttons in the top bar</string>
     <string name="manga_reader_menu_color_background">Follow reader background</string>
     <string name="manga_reader_menu_color_page">Follow current manga page</string>
     <string name="manga_reader_menu_color_system">Follow system colors</string>

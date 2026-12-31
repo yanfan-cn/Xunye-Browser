@@ -112,9 +112,11 @@ fun TabletBrowserShell(
     onAddressChange: (TextFieldValue) -> Unit,
     onAddressFocusChange: (Boolean) -> Unit = {},
     addressFocused: Boolean = false,
+    incognito: Boolean,
+    activeTabId: String?,
     /** SPEC-146 R2: clipboard link candidate while the omnibox is focused. */
     clipboardUrl: String? = null,
-    onSubmitAddress: () -> Unit,
+    onSubmitAddress: (String?) -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onRefresh: () -> Unit,
@@ -167,6 +169,15 @@ fun TabletBrowserShell(
     val themeSettings by themeSettingsGateway.settings.collectAsStateWithLifecycle(
         themeSettingsGateway.currentSettings,
     )
+    val focusManager = LocalFocusManager.current
+    val suggestions = rememberBrowserSuggestions(
+        address.text, addressFocused && chromeVisible && sidePanel == TabletSidePanel.None,
+        incognito, activeTabId,
+    )
+    val editAddress: (TextFieldValue) -> Unit = { value ->
+        suggestions.onEdit(value.text)
+        onAddressChange(value)
+    }
     val addressSuggestions = remember(address, addressFocused) {
         if (!addressFocused || address.text.isBlank()) {
             emptyList()
@@ -182,7 +193,7 @@ fun TabletBrowserShell(
     // SPEC-055/080: full-screen tabs hide tablet browser chrome.
     val showBrowserChrome = chromeVisible
     // Tab strip 40dp + function bar TopBarHeight — for toolbox offset under overlay chrome.
-    val overlayChromeBodyHeight = 40.dp + BrowserUiTokens.TopBarHeight
+    val overlayChromeBodyHeight = BrowserUiTokens.TabletChromeHeight
     val useOverlayChrome = !pinChromeInLayout
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
@@ -228,9 +239,9 @@ fun TabletBrowserShell(
                 }
                 TabletFunctionBar(
                     address = address,
-                    onAddressChange = onAddressChange,
+                    onAddressChange = editAddress,
                     onAddressFocusChange = onAddressFocusChange,
-                    onSubmitAddress = onSubmitAddress,
+                    onSubmitAddress = { onSubmitAddress(null) },
                     onBack = onBack,
                     onForward = onForward,
                     onRefresh = onRefresh,
@@ -284,9 +295,14 @@ fun TabletBrowserShell(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             content()
-            if (addressSuggestions.isNotEmpty() || clipboardUrl != null) {
+            if (suggestions.words.isNotEmpty() || addressSuggestions.isNotEmpty() || clipboardUrl != null) {
                 BrowserOmniboxSuggestPanel(
                     items = addressSuggestions,
+                    words = suggestions.words,
+                    onSearch = { word ->
+                        onSubmitAddress(word)
+                        focusManager.clearFocus(force = true)
+                    },
                     onSelect = { item ->
                         onSidePanelChange(TabletSidePanel.None)
                         onOpenUrl(item.url)
@@ -516,9 +532,9 @@ fun TabletBrowserShell(
                     }
                     TabletFunctionBar(
                         address = address,
-                        onAddressChange = onAddressChange,
+                        onAddressChange = editAddress,
                         onAddressFocusChange = onAddressFocusChange,
-                        onSubmitAddress = onSubmitAddress,
+                        onSubmitAddress = { onSubmitAddress(null) },
                         onBack = onBack,
                         onForward = onForward,
                         onRefresh = onRefresh,
@@ -995,7 +1011,7 @@ private fun TabletFunctionBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val ntpPrefs = remember { BrowserNtpPrefs(context) }
-    var engine by remember { mutableStateOf(ntpPrefs.searchEngine()) }
+    val engine = rememberSearchOptions().engine
     var engineMenu by remember { mutableStateOf(false) }
     // SPEC-163
     var backHistoryMenu by remember { mutableStateOf(false) }
@@ -1121,7 +1137,6 @@ private fun TabletFunctionBar(
                     onDismiss = { engineMenu = false },
                     selected = engine,
                     onSelect = {
-                        engine = it
                         ntpPrefs.searchEngineId = it.id
                     },
                     textColor = scheme.onSurface,

@@ -1,6 +1,5 @@
 package io.legado.app.browser.engine
 
-import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
 import com.google.gson.JsonParser
@@ -8,6 +7,7 @@ import io.legado.app.R
 import io.legado.app.help.http.newCallStrResponse
 import io.legado.app.help.http.okHttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -20,12 +20,10 @@ import java.util.EnumSet
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicReference
-import splitties.init.appCtx
 
 /**
- * SPEC-088/094: NTP news — Sina / NetEase / Tencent / BBC / SSPAI.
+ * SPEC-343: load only in a regular home, keyed by sources, interests and edition.
  * SPEC-094: 3h cache TTL; no hard total cap; page/offset load-more until sources exhaust.
- * SPEC-098: cold-start prefetch into the same cache.
  */
 object BrowserNtpNews {
 
@@ -40,9 +38,77 @@ object BrowserNtpNews {
         Tencent("tencent", R.string.x_engine_news_tencent),
         BbcZh("bbc_zh", R.string.x_engine_news_bbc_zh),
         Sspai("sspai", R.string.x_engine_news_sspai),
+        BbcEn("bbc_en", R.string.x_engine_news_bbc_en),
+        Google("google", R.string.x_engine_news_google),
+        Yahoo("yahoo", R.string.x_engine_news_yahoo),
+        Msn("msn", R.string.x_engine_news_msn),
+        Guardian("guardian", R.string.x_engine_news_guardian),
         ;
 
-        val label: String get() = appCtx.getString(labelRes)
+        val overseas get() = when (this) {
+            BbcEn, Google, Yahoo, Msn, Guardian -> true
+            else -> false
+        }
+        val paged get() = this == Sina || this == NetEase || this == Tencent
+
+        fun supports(topic: Topic) = when (this) {
+            Google, Msn -> true
+            Sina -> SinaSections.supports(topic)
+            BbcEn -> topic.bbc != null
+            Guardian -> topic.guardian != null
+            else -> false
+        }
+    }
+
+    enum class Group(@StringRes val labelRes: Int) {
+        Current(R.string.x_browser_a_news_current),
+        Commerce(R.string.x_browser_a_news_commerce),
+        Arts(R.string.x_browser_a_news_arts),
+        Daily(R.string.x_browser_a_news_daily),
+    }
+
+    enum class Topic(
+        val id: String,
+        @StringRes val labelRes: Int,
+        val group: Group,
+        val traditional: String,
+        val bbc: String?,
+        val guardian: String?,
+    ) {
+        Politics("politics", R.string.x_engine_topic_politics, Group.Current, "政治", "politics", "politics"),
+        World("world", R.string.x_engine_topic_world, Group.Current, "國際", "world", "world"),
+        Society("society", R.string.x_engine_topic_society, Group.Current, "社會", null, "society"),
+        Military("military", R.string.x_engine_topic_military, Group.Current, "軍事", null, null),
+        Business("business", R.string.x_engine_topic_business, Group.Commerce, "財經", "business", "business"),
+        Technology("technology", R.string.x_engine_topic_technology, Group.Commerce, "科技", "technology", "technology"),
+        Science("science", R.string.x_engine_topic_science, Group.Commerce, "科學", null, "science"),
+        Cars("cars", R.string.x_engine_topic_cars, Group.Commerce, "汽車", null, null),
+        Entertainment("entertainment", R.string.x_engine_topic_entertainment, Group.Arts, "娛樂", "entertainment_and_arts", null),
+        Film("film", R.string.x_engine_topic_film, Group.Arts, "影視", null, "film"),
+        Music("music", R.string.x_engine_topic_music, Group.Arts, "音樂", null, "music"),
+        Games("games", R.string.x_engine_topic_games, Group.Arts, "遊戲", null, "games"),
+        Culture("culture", R.string.x_engine_topic_culture, Group.Arts, "文化", null, "culture"),
+        Sport("sport", R.string.x_engine_topic_sport, Group.Daily, "體育", "sport", "sport"),
+        Health("health", R.string.x_engine_topic_health, Group.Daily, "健康", "health", null),
+        Education("education", R.string.x_engine_topic_education, Group.Daily, "教育", "education", "education"),
+        Travel("travel", R.string.x_engine_topic_travel, Group.Daily, "旅遊", null, "travel"),
+        Food("food", R.string.x_engine_topic_food, Group.Daily, "美食", null, "food"),
+        Lifestyle("lifestyle", R.string.x_engine_topic_lifestyle, Group.Daily, "生活", null, "lifeandstyle"),
+        Environment("environment", R.string.x_engine_topic_environment, Group.Daily, "環境", null, "environment"),
+    }
+
+    enum class Edition {
+        Simplified, English, Taiwan, HongKong;
+
+        companion object {
+            fun forLocale(locale: Locale): Edition = when {
+                locale.language != "zh" -> English
+                locale.script == "Hans" -> Simplified
+                locale.country == "HK" || locale.country == "MO" -> HongKong
+                locale.script == "Hant" || locale.country == "TW" -> Taiwan
+                else -> Simplified
+            }
+        }
     }
 
     data class Item(
@@ -51,20 +117,35 @@ object BrowserNtpNews {
         val source: Source,
         val publishedAt: Long,
         val imageUrl: String? = null,
+        val publisher: String? = null,
     )
 
     data class SourceFlags(
-        val sina: Boolean,
-        val netEase: Boolean,
-        val tencent: Boolean,
-        val bbcZh: Boolean,
-        val sspai: Boolean,
-    )
+        val sources: Set<Source>,
+        val topics: Set<Topic> = emptySet(),
+        val edition: Edition = Edition.Simplified,
+        val automatic: Boolean = false,
+    ) {
+        val enabledSources = Source.entries.filter { it in sources && (topics.isEmpty() || topics.any(it::supports)) }
+        val partial = enabledSources.filter { source -> topics.any { !source.supports(it) } }
+        val skipped = Source.entries.filter { it in sources && it !in enabledSources }
+
+        companion object {
+            fun fromIds(ids: Collection<String>) = SourceFlags(Source.entries.filterTo(mutableSetOf()) { it.id in ids })
+
+            fun defaults(edition: Edition) = SourceFlags(
+                sources = Source.entries.filterTo(mutableSetOf()) { it.overseas == (edition != Edition.Simplified) },
+                edition = edition,
+                automatic = true,
+            )
+        }
+    }
 
     private data class CacheEntry(
         val flags: SourceFlags,
         val items: List<Item>,
         val loadedAt: Long,
+        val visible: Int,
         /** Next page index to request (0 = first page already loaded → next is 1). */
         val nextPage: Map<Source, Int>,
         val exhausted: Set<Source>,
@@ -75,40 +156,19 @@ object BrowserNtpNews {
 
     fun cached(flags: SourceFlags, nowMs: Long = System.currentTimeMillis()): List<Item>? {
         val hit = cache.get() ?: return null
-        if (hit.flags != flags) return null
+        if (hit.flags != flags || hit.items.isEmpty()) return null
         if (nowMs - hit.loadedAt > CACHE_TTL_MS) return null
-        return hit.items
+        return hit.items.take(hit.visible)
     }
 
     fun hasMore(flags: SourceFlags): Boolean {
         val hit = cache.get() ?: return false
         if (hit.flags != flags) return false
-        return enabledSources(flags).any { it !in hit.exhausted }
+        return hit.visible < hit.items.size || flags.enabledSources.any { it !in hit.exhausted }
     }
 
     fun invalidateCache() {
         cache.set(null)
-    }
-
-    /**
-     * SPEC-098: warm cache at process start when the news feed is enabled.
-     * No-op when disabled or all sources off; respects 3h TTL via [load].
-     */
-    suspend fun prefetchIfEnabled(context: Context) {
-        val prefs = BrowserNtpPrefs(context)
-        if (!prefs.newsFeedEnabled) return
-        val flags = SourceFlags(
-            sina = prefs.newsSourceSina,
-            netEase = prefs.newsSourceNetEase,
-            tencent = prefs.newsSourceTencent,
-            bbcZh = prefs.newsSourceBbcZh,
-            sspai = prefs.newsSourceSspai,
-        )
-        if (!flags.sina && !flags.netEase && !flags.tencent && !flags.bbcZh && !flags.sspai) {
-            return
-        }
-        runCatching { load(flags, force = false) }
-            .onFailure { Log.w(TAG, "prefetch failed: ${it.message}") }
     }
 
     suspend fun load(flags: SourceFlags, force: Boolean = false): List<Item> =
@@ -119,26 +179,25 @@ object BrowserNtpNews {
                 val batch = fetchPage(flags, pageBySource = emptyMap(), existingUrls = emptySet())
                 val next = EnumMap<Source, Int>(Source::class.java)
                 val exhausted = EnumSet.noneOf(Source::class.java)
-                for (src in enabledSources(flags)) {
+                for (src in flags.enabledSources) {
                     val got = batch.count { it.source == src }
-                    if (src == Source.BbcZh || src == Source.Sspai || got < PAGE_SIZE) {
-                        exhausted += src
-                        next[src] = 1
-                    } else {
-                        next[src] = 1
-                    }
+                    if (!src.paged || flags.topics.isNotEmpty() || got < PAGE_SIZE) exhausted += src
+                    next[src] = 1
                 }
                 val items = batch.distinctBy { it.url }.sortedByDescending { it.publishedAt }
+                // The home uses a scrolling Column. Expose large RSS batches in local pages.
+                val visible = if (flags.topics.isNotEmpty() || flags.enabledSources.any { it.overseas }) PAGE_SIZE else items.size
                 cache.set(
                     CacheEntry(
                         flags = flags,
                         items = items,
+                        visible = visible,
                         loadedAt = System.currentTimeMillis(),
                         nextPage = next,
                         exhausted = exhausted,
                     ),
                 )
-                items
+                items.take(visible)
             }
         }
 
@@ -152,9 +211,14 @@ object BrowserNtpNews {
             loadMutex.withLock {
                 val hit = cache.get()
                 if (hit == null || hit.flags != flags) {
-                    return@withLock hit?.items.orEmpty()
+                    return@withLock existing.items.take(existing.visible)
                 }
-                val pending = enabledSources(flags).filter { it !in hit.exhausted }
+                if (hit.visible < hit.items.size) {
+                    val expanded = hit.copy(visible = hit.visible + PAGE_SIZE)
+                    cache.set(expanded)
+                    return@withLock expanded.items.take(expanded.visible)
+                }
+                val pending = flags.enabledSources.filter { it !in hit.exhausted }
                 if (pending.isEmpty()) return@withLock hit.items
                 val batch = fetchPage(
                     flags = flags,
@@ -168,7 +232,7 @@ object BrowserNtpNews {
                     val got = batch.count { it.source == src }
                     val page = hit.nextPage[src] ?: 1
                     next[src] = page + 1
-                    if (src == Source.BbcZh || src == Source.Sspai || got == 0 || got < PAGE_SIZE) {
+                    if (!src.paged || flags.topics.isNotEmpty() || got < PAGE_SIZE) {
                         exhausted += src
                     }
                 }
@@ -178,6 +242,7 @@ object BrowserNtpNews {
                 cache.set(
                     hit.copy(
                         items = items,
+                        visible = items.size,
                         nextPage = next,
                         exhausted = exhausted,
                     ),
@@ -186,48 +251,39 @@ object BrowserNtpNews {
             }
         }
 
-    private fun enabledSources(flags: SourceFlags): List<Source> = buildList {
-        if (flags.sina) add(Source.Sina)
-        if (flags.netEase) add(Source.NetEase)
-        if (flags.tencent) add(Source.Tencent)
-        if (flags.bbcZh) add(Source.BbcZh)
-        if (flags.sspai) add(Source.Sspai)
-    }
-
     private suspend fun fetchPage(
         flags: SourceFlags,
         pageBySource: Map<Source, Int>,
         existingUrls: Set<String>,
         only: Set<Source>? = null,
     ): List<Item> = coroutineScope {
-        val jobs = buildList {
-            fun want(src: Source) = (only == null || src in only)
-            if (flags.sina && want(Source.Sina)) {
-                val page = (pageBySource[Source.Sina] ?: 0) + 1
-                add(async { timed { fetchSina(page) } })
-            }
-            if (flags.netEase && want(Source.NetEase)) {
-                val page = pageBySource[Source.NetEase] ?: 0
-                add(async { timed { fetchNetEase(page) } })
-            }
-            if (flags.tencent && want(Source.Tencent)) {
-                val page = (pageBySource[Source.Tencent] ?: 0) + 1
-                add(async { timed { fetchTencent(page) } })
-            }
-            if (flags.bbcZh && want(Source.BbcZh) && (pageBySource[Source.BbcZh] ?: 0) == 0) {
-                add(async { timed { fetchBbcZh() } })
-            }
-            if (flags.sspai && want(Source.Sspai) && (pageBySource[Source.Sspai] ?: 0) == 0) {
-                add(async { timed { fetchSspai() } })
+        val jobs = flags.enabledSources.filter { only == null || it in only }.map { source ->
+            async {
+                val page = pageBySource[source] ?: 0
+                try {
+                    if (source.overseas || flags.topics.isNotEmpty()) {
+                        NewsFeeds.load(source, flags)
+                    } else {
+                        withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+                            when (source) {
+                                Source.Sina -> fetchSina(page + 1)
+                                Source.NetEase -> fetchNetEase(page)
+                                Source.Tencent -> fetchTencent(page + 1)
+                                Source.BbcZh -> fetchBbcZh(flags.edition)
+                                Source.Sspai -> fetchSspai()
+                                else -> emptyList()
+                            }
+                        }.orEmpty()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
         }
-        jobs.flatMap { runCatching { it.await() }.getOrElse { emptyList() } }
-            .filter { it.url !in existingUrls }
-            .distinctBy { it.url }
+        jobs.flatMap { it.await() }.filter { it.url !in existingUrls }.distinctBy { it.url }
     }
-
-    private suspend fun timed(block: suspend () -> List<Item>): List<Item> =
-        withTimeoutOrNull(FETCH_TIMEOUT_MS) { block() } ?: emptyList()
 
     internal fun parseRssItems(xml: String, source: Source): List<Item> {
         val itemBlocks = Regex(
@@ -421,11 +477,14 @@ object BrowserNtpNews {
         return parseTencentHotRank(body)
     }
 
-    private suspend fun fetchBbcZh(): List<Item> {
-        val primary = "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml"
-        val fallback = "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml"
-        val xml = getText(primary) ?: getText(fallback) ?: return emptyList()
-        return parseRssItems(xml, Source.BbcZh)
+    private suspend fun fetchBbcZh(edition: Edition): List<Item> {
+        val trad = edition == Edition.Taiwan || edition == Edition.HongKong
+        for (language in if (trad) listOf("trad", "simp") else listOf("simp", "trad")) {
+            val xml = getText("https://feeds.bbci.co.uk/zhongwen/$language/rss.xml") ?: continue
+            val items = parseRssItems(xml, Source.BbcZh)
+            if (items.isNotEmpty()) return items
+        }
+        return emptyList()
     }
 
     private suspend fun fetchSspai(): List<Item> {
@@ -452,7 +511,7 @@ object BrowserNtpNews {
         Log.w(TAG, "fetch failed $url: ${it.message}")
     }.getOrNull()
 
-    private fun parsePubDate(raw: String?): Long {
+    internal fun parsePubDate(raw: String?): Long {
         val s = raw?.trim().orEmpty()
         if (s.isEmpty()) return 0L
         s.toLongOrNull()?.let { n ->

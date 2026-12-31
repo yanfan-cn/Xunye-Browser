@@ -8,6 +8,8 @@ import org.junit.Test
  * SPEC-188: leave guard must leave audio-only flag alone when deciding whether
  * to stop the foreground service (service itself is Android-instrumented).
  */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(application = android.app.Application::class, sdk = [35])
 class BrowserVideoLeaveGuardTest {
 
     @Test

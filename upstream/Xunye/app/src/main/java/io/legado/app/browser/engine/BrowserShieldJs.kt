@@ -34,17 +34,12 @@ object BrowserShieldJs {
           var STYLE_ID = 'browsesth-cosmetic-css';
           var HIDE = 'display:none!important;visibility:hidden!important;pointer-events:none!important;';
           var CSS = [
-            '[id*="popup" i],[id*="Popover" i],[id*="modal-mask" i],[id*="Mask" i]',
-            '[class*="popup" i],[class*="Popover" i],[class*="modal-mask" i]',
+            '[data-xunye-overlay-hidden]',
             '[class*="advertise" i],[class*="advert" i],[class*="ad-mask" i]',
             '[class*="ads-modal" i],[class*="ad_modal" i],[class*="ad-dialog" i]',
             '[class*="float-ad" i],[class*="floatAd" i],[id*="floatAd" i]',
             '[class*="openapp" i],[class*="open-app" i],[class*="download-app" i]',
             '[class*="app-download" i],[id*="appDownload" i]',
-            'div[class*="mask" i][style*="position: fixed" i]',
-            'div[class*="overlay" i][style*="position: fixed" i]',
-            'div[style*="position: fixed"][style*="z-index: 999"]',
-            'div[style*="position:fixed"][style*="z-index:999"]',
             'iframe[src*="doubleclick" i],iframe[src*="googlesyndication" i]',
             'iframe[src*="adservice" i],iframe[id*="google_ads" i]'
           ].map(function(s){ return s + '{' + HIDE + '}'; }).join('\n');
@@ -57,29 +52,43 @@ object BrowserShieldJs {
             }
             if (s.textContent !== CSS) s.textContent = CSS;
           }
+          // A popup can be the site's chapter picker. Never overwrite the site's inline
+          // styles: an initially empty shell may acquire its controls on the next mutation.
+          var candidates = '[id*="popup" i],[id*="popover" i],[id*="mask" i],' +
+            '[class*="popup" i],[class*="popover" i],[class*="modal-mask" i],' +
+            'div[class*="mask" i][style*="position: fixed" i],div[class*="overlay" i][style*="position: fixed" i],' +
+            'div[style*="position: fixed"][style*="z-index: 999"],div[style*="position:fixed"][style*="z-index:999"]';
+          var reader = '[class*="catalog" i],[id*="catalog" i],[class*="chapter-list" i],' +
+            '[class*="chapter_list" i],[class*="chapterlist" i],[class*="chaplist" i],' +
+            '[class*="reader-menu" i],[class*="read-menu" i],[class*="mulu" i],[id="mulu"]';
+          var nav = /(?:上|下)(?:一)?[章回话話節节]|目[录錄]|[章節节]列表|table of contents|chapter list/i;
+          function readerControl(el) {
+            if (el.closest(reader) || el.querySelector(reader)) return true;
+            var text = (el.textContent || '').slice(0, 1200);
+            return nav.test(text) || /第[零〇一二三四五六七八九十百千萬万两0-9]+[章回话話節节]/.test(text);
+          }
           function heuristicHide(){
             try {
-              var nodes = document.querySelectorAll('div,aside,section');
-              for (var i = 0; i < nodes.length && i < 400; i++) {
-                var el = nodes[i];
-                if (!el || el.dataset && el.dataset.browsesthKeep) continue;
+              var hidden = 'data-xunye-overlay-hidden';
+              var nodes = new Set(document.querySelectorAll(candidates + ',[' + hidden + ']'));
+              var boxes = document.querySelectorAll('div,aside,section');
+              for (var i = 0; i < boxes.length && i < 400; i++) {
+                var el = boxes[i];
                 var st = window.getComputedStyle(el);
-                if (st.position !== 'fixed' && st.position !== 'sticky') continue;
-                var zi = parseInt(st.zIndex, 10);
-                if (!(zi >= 1000)) continue;
-                var r = el.getBoundingClientRect();
-                var vw = window.innerWidth || 1;
-                var vh = window.innerHeight || 1;
+                if ((st.position !== 'fixed' && st.position !== 'sticky') || !(parseInt(st.zIndex,10) >= 1000)) continue;
+                var r = el.getBoundingClientRect(), vw = window.innerWidth || 1, vh = window.innerHeight || 1;
                 var covers = r.width >= vw * 0.85 && r.height >= vh * 0.4;
-                var corner = r.width >= 120 && r.height >= 120 &&
-                  (r.left < 8 || r.right > vw - 8 || r.bottom > vh - 8);
-                if (!covers && !corner) continue;
-                var txt = (el.innerText || '').trim();
-                if (txt.length > 800) continue;
-                el.style.setProperty('display', 'none', 'important');
-                el.style.setProperty('visibility', 'hidden', 'important');
-                el.style.setProperty('pointer-events', 'none', 'important');
+                var corner = r.width >= 120 && r.height >= 120 && (r.left < 8 || r.right > vw - 8 || r.bottom > vh - 8);
+                if ((covers || corner) && (el.textContent || '').length <= 800) nodes.add(el);
               }
+              nodes.forEach(function(el) {
+                if ((el.dataset && el.dataset.browsesthKeep) || readerControl(el) ||
+                    (el.parentElement && el.parentElement !== document.body && el.parentElement.querySelector(reader))) {
+                  el.removeAttribute(hidden);
+                } else if (!el.hasAttribute(hidden)) {
+                  el.setAttribute(hidden, '');
+                }
+              });
             } catch (_) {}
           }
           function run(){ ensureStyle(); heuristicHide(); }
@@ -87,9 +96,11 @@ object BrowserShieldJs {
           var t = null;
           var mo = new MutationObserver(function(){
             if (t) return;
-            t = setTimeout(function(){ t = null; run(); }, 400);
+            t = setTimeout(function(){ t = null; run(); }, 120);
           });
-          mo.observe(document.documentElement, { childList: true, subtree: true });
+          mo.observe(document.documentElement, {
+            childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class','id']
+          });
           setTimeout(run, 800);
           setTimeout(run, 2000);
         })();

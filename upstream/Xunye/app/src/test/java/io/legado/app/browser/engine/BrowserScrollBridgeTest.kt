@@ -87,4 +87,14 @@ class BrowserScrollBridgeTest {
         assertTrue(js.contains("__xunyeScrollBridge"))
         assertTrue(js.contains("bridge.scrollToFraction(f)"))
     }
+
+    @Test
+    fun pageCanVetoOnlyTheCurrentPullWithoutChangingExistingSamples() {
+        val sample = "0|200|0|https%3A%2F%2Fa.test%2F|0"
+        assertFalse(BrowserScrollBridge.parse(sample)!!.blocksPull)
+        val blocked = BrowserScrollBridge.parse("$sample|1")!!
+        assertTrue(blocked.blocksPull)
+        assertFalse(blocked.leaving)
+        assertEquals(0, blocked.y)
+    }
 }

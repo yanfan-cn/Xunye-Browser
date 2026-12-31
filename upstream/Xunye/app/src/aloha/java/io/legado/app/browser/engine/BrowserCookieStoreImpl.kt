@@ -10,8 +10,9 @@ object BrowserCookieStoreImpl : BrowserCookieStore {
     }.getOrNull()
 
     override fun removeAllCookies() {
-        runCatching { AwCookieManager.getDefaultCookieManager().removeAllCookies() }
-        runCatching { AwCookieManager.getPrivateCookieManager().removeAllCookies() }
+        val regular = runCatching { AwCookieManager.getDefaultCookieManager().removeAllCookies() }
+        AwCookieManager.getPrivateCookieManager().removeAllCookies()
+        regular.getOrThrow()
     }
 
     override fun flush() {

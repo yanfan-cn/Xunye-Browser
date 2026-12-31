@@ -10,7 +10,6 @@
           v-for="{
             type,
             title,
-            namespace,
             id,
             array,
             hint,
@@ -21,20 +20,12 @@
           :required="required"
         >
           <el-input
-            v-if="type == 'String' && typeof namespace == 'undefined'"
+            v-if="type == 'String'"
             type="textarea"
             v-model="currentSource[id]"
             :placeholder="hint"
             autosize
           />
-          <el-input
-            v-if="type == 'String' && typeof namespace != 'undefined'"
-            type="textarea"
-            v-model="currentSource[namespace][id]"
-            :placeholder="hint"
-            autosize
-          />
-
           <el-switch
             v-if="(type as string) === 'Boolean'"
             v-model="currentSource[id]"

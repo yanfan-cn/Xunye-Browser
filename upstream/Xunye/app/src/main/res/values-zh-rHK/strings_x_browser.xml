@@ -43,4 +43,5 @@
     <string name="x_browser_download_unsupported">暫不支持此類型的下載</string>
     <string name="x_browser_download_started">已開始下載 %1$s</string>
     <string name="x_browser_download_failed">下載失敗：%1$s</string>
-    <string name="x_browser_download_unknown_error">未知錯誤</string></resources>
+    <string name="x_browser_download_unknown_error">未知錯誤</string>    <string name="x_browser_clear_cache_summary">部分網站下次載入可能較慢。保留登入狀態和網站資料。</string>
+</resources>

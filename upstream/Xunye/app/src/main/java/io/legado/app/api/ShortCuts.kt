@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.content.res.ResourcesCompat
@@ -17,8 +16,8 @@ import io.legado.app.R
 import io.legado.app.ui.main.MainIntent
 import io.legado.app.ui.main.MainRouteConst
 import io.legado.app.ui.widget.components.icon.MaterialSymbol
-import io.legado.app.ui.widget.components.icon.MaterialSymbolAxes
 import io.legado.app.ui.widget.components.icon.Symbols
+import kotlin.math.roundToInt
 
 /** SPEC-164: launcher long-press shortcuts. */
 object ShortCuts {
@@ -115,9 +114,11 @@ object ShortCuts {
     /** 24dp corners on a 108dp launcher icon slot. */
     internal fun shortcutCornerRadius(sizePx: Int): Float = sizePx * (24f / 108f)
 
-    /** Rounded 24dp fill + the same Material Symbol glyph as in the app. */
-    private fun symbolIcon(context: Context, symbol: MaterialSymbol): IconCompat {
-        val (bg, fg) = shortcutPalette(systemNight())
+    private fun symbolIcon(context: Context, symbol: MaterialSymbol): IconCompat =
+        IconCompat.createWithBitmap(shortcutBitmap(context, symbol, systemNight()))
+
+    internal fun shortcutBitmap(context: Context, symbol: MaterialSymbol, night: Boolean): Bitmap {
+        val (bg, fg) = shortcutPalette(night)
         val size = 192
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -125,28 +126,14 @@ object ShortCuts {
         paint.color = bg
         val radius = shortcutCornerRadius(size)
         canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), radius, radius, paint)
-        val typeface = ResourcesCompat.getFont(context, R.font.material_symbols_outlined)
-            ?: Typeface.DEFAULT
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.color = fg
-        paint.typeface = typeface
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = size * 0.46f
-        paint.style = Paint.Style.FILL
-        // Same axes as SymbolIcon. Variation settings crashed the process when
-        // this ran inside a ContentProvider (SPEC-165); here a failure falls
-        // back to the default glyph instead of killing startup.
-        val variation =
-            "'wght' ${MaterialSymbolAxes.WEIGHT}, " +
-                "'GRAD' ${MaterialSymbolAxes.GRADE}, " +
-                "'opsz' ${MaterialSymbolAxes.OPTICAL_SIZE}, " +
-                "'FILL' 0"
-        runCatching { paint.fontVariationSettings = variation }
-        runCatching { paint.fontFeatureSettings = "liga, clig" }
-        val metrics = paint.fontMetrics
-        val y = size / 2f - (metrics.ascent + metrics.descent) / 2f
-        canvas.drawText(symbol.ligature, size / 2f, y, paint)
-        return IconCompat.createWithBitmap(bitmap)
+        val icon = checkNotNull(
+            ResourcesCompat.getDrawable(context.resources, symbol.outlined, context.theme),
+        ).mutate()
+        icon.setTint(fg)
+        // Keep the existing 46% symbol size centered on the rounded background.
+        val inset = ((size - size * 0.46f) / 2f).roundToInt()
+        icon.setBounds(inset, inset, size - inset, size - inset)
+        icon.draw(canvas)
+        return bitmap
     }
 }

@@ -124,13 +124,17 @@
 
 ## 本机构建与安装（Windows）
 
-工程与 Gradle 家目录须同盘，避免 KSP `different roots`：
+在仓库根目录打开 PowerShell。使用 JDK 21、Android SDK 37，将 ANDROID_HOME 指向本机 SDK。Gradle Wrapper 随仓库提供，首次运行需联网下载 Gradle 和 Maven 依赖。
 
 ```powershell
-$env:GRADLE_USER_HOME = "D:\cursor\.gradle-home"
-cd D:\cursor\Xunye\upstream\Xunye
+Set-Location .\upstream\Xunye
+.\tools\prepare-android.ps1
 .\gradlew.bat :app:assembleAlohaDebug
 ```
+
+准备脚本下载并校验 [Aloha Core 150.0.7871.46](https://github.com/AlohaBrowser/aloha-core/releases/tag/aloha-core-150.0.7871.46) 和 [Foxlet 0.5.0](https://github.com/yinvoke/foxlet-translate/releases/tag/v0.5.0)。已有这两个 AAR 时可用 `.\tools\prepare-android.ps1 -FromDirectory D:\android-libs` 离线复制。已有文件校验失败时脚本会停止，保留原件。遇到 KSP `different roots` 错误时将 GRADLE_USER_HOME 设在与工程相同的盘符。
+
+请明确指定需要的 assemble 变体。构建成功后，在对应的 `app/build/outputs/apk/` 子目录生成带版本名的 APK，并更新下一次使用的版本。同名内容冲突会停止，未签包单独标为 `-unsigned`。
 
 - 默认产品（Aloha / Chromium）：`assembleAlohaDebug` 或 `assembleAlohaRelease`（需 **Android 10+**）。**日常默认只编译、验证和构建这一版。** 操作者明确要求时才编译、验证或打包 systemWv。
 - 无 Aloha 正式版（系统 WebView）：按需构建 `assembleSystemWvDebug` / `assembleSystemWvRelease`（**Android 8+**；Android 8 上禁用 Bergamot，翻译会回退在线）；仅在明确需要时构建，但每次改动都要保证 `compileSystemWvDebugKotlin` 通过。

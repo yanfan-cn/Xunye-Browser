@@ -3276,8 +3276,6 @@
     <string name="manga_reader_menu_bottom_bar_floating">底栏悬浮菜单</string>
     <string name="manga_reader_menu_bottom_bar_blur">底栏模糊</string>
     <string name="manga_reader_menu_bottom_bar_blur_summary">底栏背景使用毛玻璃模糊效果</string>
-    <string name="manga_reader_menu_top_bar_compact">精简顶栏按钮</string>
-    <string name="manga_reader_menu_top_bar_compact_summary">顶栏只保留返回和更多按钮</string>
     <string name="manga_reader_menu_color_background">跟随阅读背景颜色</string>
     <string name="manga_reader_menu_color_page">跟随当前漫画页颜色</string>
     <string name="manga_reader_menu_color_system">跟随系统颜色</string>

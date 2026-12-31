@@ -5,21 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.ContentTransform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -51,12 +42,10 @@ import io.legado.app.core.ui.player.PlayerMorphAppearance
 import io.legado.app.core.ui.player.PlayerMorphHost
 import io.legado.app.domain.model.PlaybackCapsuleSource
 import io.legado.app.domain.model.PlaybackCapsuleState
-import io.legado.app.domain.model.settings.AppUiConfiguration
-import io.legado.app.domain.model.settings.effectivePredictiveBackEnabled
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
 import io.legado.app.help.book.isAudio
-import io.legado.app.help.book.preferMangaReader
 import io.legado.app.help.book.isNotShelf
+import io.legado.app.help.book.preferMangaReader
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.ReadAloudSessionStore
 import io.legado.app.service.AudioPlayService
@@ -171,35 +160,13 @@ import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-/**
- * SPEC-101: Nav3 official overlay pattern (see animate-destinations):
- * - Push: new page slides in; underneath KeepUntilTransitionsFinished (do not drag Home/AwContents).
- * - Pop: Enter None; top page slides out to the right.
- * Still no fade/scale over AwContents / liquid glass.
- *
- * KeepUntilTransitionsFinished is only public on [AnimatedContentTransitionScope]
- * (internal on ExitTransition.Companion alone 鈥?do not call from top-level helpers).
- */
-private const val BrowserSlideMs = 280
-
-private fun AnimatedContentTransitionScope<*>.browserOverlayPush(): ContentTransform =
-    slideInHorizontally(
-        animationSpec = tween(durationMillis = BrowserSlideMs, easing = FastOutSlowInEasing),
-        initialOffsetX = { fullWidth -> fullWidth },
-    ) togetherWith ExitTransition.KeepUntilTransitionsFinished
-
-private fun AnimatedContentTransitionScope<*>.browserOverlayPop(): ContentTransform =
-    EnterTransition.None togetherWith slideOutHorizontally(
-        animationSpec = tween(durationMillis = BrowserSlideMs, easing = FastOutSlowInEasing),
-        targetOffsetX = { fullWidth -> fullWidth },
-    )
-
-private fun webViewEntryMetadata(@Suppress("UNUSED_PARAMETER") predictiveBackEnabled: Boolean) =
-    metadata {
-        put(NavDisplay.TransitionKey) { browserOverlayPush() }
-        put(NavDisplay.PopTransitionKey) { browserOverlayPop() }
-        put(NavDisplay.PredictivePopTransitionKey) { _ -> browserOverlayPop() }
-    }
+// Live web pages never animate the underlying scene or its opacity.
+private fun webViewEntryMetadata() = metadata {
+    put(WebMotionKey, Unit)
+    put(NavDisplay.TransitionKey) { NavMotion.push(this, stationary = true) }
+    put(NavDisplay.PopTransitionKey) { NavMotion.pop(stationary = true) }
+    put(NavDisplay.PredictivePopTransitionKey) { _ -> NavMotion.pop(stationary = true) }
+}
 
 /** SPEC-139/142: self-sliding overlay whose underlay (Home) stays composed. */
 private fun browserSlideOverlayMetadata(onBack: () -> Unit): Map<String, Any> =
@@ -211,49 +178,7 @@ private fun browserSlideOverlayMetadata(onBack: () -> Unit): Map<String, Any> =
         }
     }
 
-/**
- * SPEC-162: settings use Material Forward/Backward (Shared Axis X), matching upstream
- * Legado NavDisplay defaults 鈥?not SlideOverlay (which blanked/reblocked re-entry).
- */
-private fun AnimatedContentTransitionScope<*>.settingsSharedAxisPush(): ContentTransform =
-    (slideIntoContainer(
-        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        initialOffset = { fullWidth -> fullWidth },
-    ) + fadeIn(
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    )) togetherWith (slideOutOfContainer(
-        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        targetOffset = { fullWidth -> fullWidth / 4 },
-    ) + fadeOut(
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    ))
-
-private fun AnimatedContentTransitionScope<*>.settingsSharedAxisPop(): ContentTransform =
-    (slideIntoContainer(
-        towards = AnimatedContentTransitionScope.SlideDirection.Start,
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-        initialOffset = { fullWidth -> -fullWidth / 4 },
-    ) + fadeIn(
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisFadeMs, easing = LinearOutSlowInEasing),
-    )) togetherWith (scaleOut(
-        targetScale = 0.8f,
-        animationSpec = tween(durationMillis = NavMotion.SettingsAxisSlideMs, easing = FastOutSlowInEasing),
-    ) + fadeOut(animationSpec = tween(durationMillis = NavMotion.SettingsAxisFadeMs)))
-
-private fun settingsSharedAxisMetadata(): Map<String, Any> = metadata {
-    put(NavDisplay.TransitionKey) { settingsSharedAxisPush() }
-    put(NavDisplay.PopTransitionKey) { settingsSharedAxisPop() }
-    put(NavDisplay.PredictivePopTransitionKey) { _ -> settingsSharedAxisPop() }
-}
-
-/**
- * 浠ュ簳閮ㄥ脊灞傚憟鐜扮殑鐩殑鍦帮紙鍚功鎾斁椤点€佹湁澹颁功鎾斁椤碉級銆?
- *
- * 涓婁竴绔欎繚鎸佺粍鍚堝湪寮瑰眰涔嬩笅锛堢湡瀹炶儗鏅彲瑙侊級锛岀洰鐨勫湴鑷韩涓嶅弬涓庤浆鍦猴細
- * 杩涘嚭鍔ㄧ敾瀹屽叏鐢?`AppModalBottomSheet` 璐熻矗锛屽鑸眰鍙礋璐ｆ爤銆?
- */
+/** The sheet owns its transition, so the navigator must not run a second one. */
 private fun sheetEntryMetadata(): Map<String, Any> =
     ModalOverlaySceneStrategy.modalOverlay() + metadata {
         put(NavDisplay.TransitionKey) { EnterTransition.None togetherWith ExitTransition.None }
@@ -283,7 +208,7 @@ internal fun isReaderOnTop(backStack: List<NavKey>): Boolean =
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun MainActivity.mainEntryProvider(
     backStack: MutableList<NavKey>,
-    configuration: AppUiConfiguration,
+    homeMotion: Modifier,
     showMangaUi: Boolean,
     useRail: Boolean,
     sharedTransitionScope: SharedTransitionScope,
@@ -302,7 +227,7 @@ fun MainActivity.mainEntryProvider(
     onRegisterRootTabBack: ((() -> Boolean)?) -> Unit,
 ) = entryProvider {
     entry<MainRouteWebView>(
-        metadata = webViewEntryMetadata(configuration.appShell.effectivePredictiveBackEnabled())
+        metadata = webViewEntryMetadata()
     ) { route ->
         val viewModel = koinViewModel<WebViewModel>(
             key = "WebView:${route.url}:${route.sourceOrigin}:${route.sourceVerificationEnable}",
@@ -398,11 +323,12 @@ fun MainActivity.mainEntryProvider(
         )
         RssSourceDebugRoute(route.sourceUrl, viewModel, onNavigateBack)
     }
-    entry<MainRouteHome> {
+    entry<MainRouteHome>(metadata = metadata { put(HomeMotionKey, Unit) }) {
         val mainViewModel = koinViewModel<MainViewModel>()
         val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
         val isTablet = BrowserFormFactor.isTablet(LocalConfiguration.current)
         MainScreen(
+            homeMotion = homeMotion,
             mainUiState = mainUiState,
             onIntent = mainViewModel::onIntent,
             effects = mainViewModel.effects,
@@ -787,7 +713,7 @@ fun MainActivity.mainEntryProvider(
     }
 
     entry<MainRouteRssRead>(
-        metadata = webViewEntryMetadata(configuration.appShell.effectivePredictiveBackEnabled())
+        metadata = webViewEntryMetadata()
     ) { route ->
         RssReadRouteScreen(
             title = route.title,

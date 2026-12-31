@@ -41,6 +41,7 @@ agconnect-services.json
 *.class
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
+!upstream/Xunye/gradle/wrapper/gradle-wrapper.jar
 !upstream/Xunye/app/cronetlib/cronet_api.jar
 !probe/**/libs/*.jar
 

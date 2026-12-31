@@ -475,6 +475,24 @@ open class WebDav(
     /**
      * 移除文件/文件夹
      */
+    /** Commit a fully uploaded sibling. Never fall back to truncating an existing backup. */
+    internal suspend fun moveTo(destination: WebDav) {
+        val from = httpUrl ?: throw WebDavException(appCtx.getString(R.string.x_infra_webdav_url_empty))
+        val to = destination.httpUrl ?: throw WebDavException(appCtx.getString(R.string.x_infra_webdav_url_empty))
+        require(from.substringBeforeLast('/') == to.substringBeforeLast('/'))
+        webDavClient.newCallResponse {
+            url(from)
+            header("Destination", to)
+            header("Overwrite", "T")
+            method("MOVE", null)
+        }.use {
+            checkResult(it)
+            if (it.code != 201 && it.code != 204) {
+                throw WebDavException(appCtx.getString(R.string.x_infra_webdav_upload_failed, it.code.toString()))
+            }
+        }
+    }
+
     suspend fun delete(): Boolean {
         val url = httpUrl ?: return false
         //防止报错

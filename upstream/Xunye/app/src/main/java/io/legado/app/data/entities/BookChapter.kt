@@ -7,6 +7,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Ignore
 import androidx.room.Index
+import io.legado.app.browser.reader.WebChapterOrder
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.appDb
@@ -71,6 +72,11 @@ data class BookChapter(
     @Ignore
     @IgnoredOnParcel
     var titleMD5: String? = null
+
+    @Ignore
+    @IgnoredOnParcel
+    @Transient
+    var webStorageIndex: Int? = null
 
     override fun putVariable(key: String, value: String?): Boolean {
         if (super.putVariable(key, value)) {
@@ -159,7 +165,12 @@ data class BookChapter(
 
     private fun ensureTitleMD5Init() {
         if (titleMD5 == null) {
-            titleMD5 = MD5Utils.md5Encode16(title)
+            // A bare "next" link can gain a proper title after the catalog arrives.
+            // Its content may already be cached under the initial generated title.
+            val cacheTitle = if (variable?.contains(WebChapterOrder.CACHE_TITLE) == true) {
+                variableMap[WebChapterOrder.CACHE_TITLE] ?: title
+            } else title
+            titleMD5 = MD5Utils.md5Encode16(cacheTitle)
         }
     }
 
@@ -167,13 +178,13 @@ data class BookChapter(
     @Suppress("unused")
     fun getFileName(suffix: String = "nb"): String {
         ensureTitleMD5Init()
-        return String.format("%05d-%s.%s", index, titleMD5, suffix)
+        return String.format("%05d-%s.%s", webStorageIndex ?: index, titleMD5, suffix)
     }
 
     @SuppressLint("DefaultLocale")
     @Suppress("unused")
     fun getFontName(): String {
         ensureTitleMD5Init()
-        return String.format("%05d-%s.ttf", index, titleMD5)
+        return String.format("%05d-%s.ttf", webStorageIndex ?: index, titleMD5)
     }
 }

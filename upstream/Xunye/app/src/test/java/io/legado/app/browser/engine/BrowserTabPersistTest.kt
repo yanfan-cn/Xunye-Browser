@@ -14,6 +14,35 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [35])
 class BrowserTabPersistTest {
     @Test
+    fun legacyPrivateRowCannotBeRestored() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.getSharedPreferences("browsesth_browser_tabs", 0).edit()
+            .putString("tabs_json", """[{"id":"secret","url":"https://example.org","incognito":true}]""")
+            .apply()
+        assertTrue(BrowserTabPersist.load(ctx) == null)
+    }
+
+    @Test
+    fun historyWipeIncludesContinueOfferAtBoundary() {
+        val ctx = RuntimeEnvironment.getApplication()
+        BrowserContinueStore.init(ctx)
+        BrowserContinueStore.record("https://example.org", "Original", false)
+        val prefs = ctx.getSharedPreferences("browsesth_browser_continue", 0)
+        val saved = prefs.getLong("last_saved_at", 0L)
+        val generation = BrowserContinueStore.clears.value
+        BrowserContinueStore.clearInRange(saved + 1)
+        assertNotNull(BrowserContinueStore.lastPage())
+        BrowserContinueStore.clearInRange(saved)
+        assertTrue(BrowserContinueStore.lastPage() == null)
+        assertTrue(BrowserContinueStore.clears.value > generation)
+        BrowserContinueStore.record("https://example.org/again", "Again", false)
+        kotlinx.coroutines.runBlocking {
+            BrowserClearDataHelper.clear(ctx, setOf(BrowserClearCategory.History), BrowserClearTimeRange.AllTime)
+        }
+        assertTrue(BrowserContinueStore.lastPage() == null)
+    }
+
+    @Test
     fun lockedFlagRoundTripsAndDefaultsFalse() {
         val context = RuntimeEnvironment.getApplication()
         BrowserTabPersist.clear(context)
